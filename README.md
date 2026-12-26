@@ -2,9 +2,9 @@
 
 <div align="center">
 
-**Project Ebonhold · World of Warcraft 3.3.5a · v0.2.0 development build**
+**Project Ebonhold · World of Warcraft 3.3.5a · v0.3.0 development build**
 
-**[Download v0.2.0 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
+**[Download v0.3.0 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
 
 </div>
 
@@ -19,6 +19,12 @@ Demonic Portal Atlas remembers where you found a portal so you can return on ano
 2. Restart WoW and enable **Demonic Portal Atlas** on the character selection screen.
 3. Type `/da status` to check that Atlas loaded the portal locations. The definition count tells you how many possible sites the client knows about.
 4. Open a zone map. By default you'll see your discoveries and community reports. **Type `/da all` to scout possible sites** before your first discovery. Repeat to return to the default view.
+
+## Around the minimap
+
+Look for the **green portal button** near the upper left rim. Left-click for settings, right-click to toggle nearby pins, or drag the button around the rim. Atlas remembers its position. Hover over the button for zone progress and the nearest visible known site's coordinates and approximate distance in yards. That site may be on cooldown.
+
+Nearby discoveries and community reports appear automatically. Enable **Minimap possible sites** separately to scout unconfirmed locations. Pins disappear outside the current zoom range. Distances are straight-line estimates within the current zone map. Pins can pause while browsing another zone or when coordinates are unavailable.
 
 ## Customize your map
 
@@ -53,6 +59,9 @@ Use `/da sync` to turn sharing off or back on. Hiding a pin only affects your ac
 | Command | Action |
 | --- | --- |
 | `/da` | Open or close settings |
+| `/da mini` | Toggle nearby minimap markers |
+| `/da scout` | Toggle possible sites on the minimap only |
+| `/da button` | Return the settings button to its starting position |
 | `/da status` | Check site counts, channel connection and recent peers |
 | `/da all` | Toggle possible sites |
 | `/da add ID` | Record a valid ID as a personal discovery and share it if sync is on |
