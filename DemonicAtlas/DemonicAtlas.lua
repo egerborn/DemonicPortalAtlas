@@ -1,4 +1,4 @@
--- Demonic Portal Atlas 0.2.0 / Project Ebonhold 3.3.5a
+-- Demonic Portal Atlas 0.3.0 / Project Ebonhold 3.3.5a
 local f = CreateFrame("Frame")
 local db, index, state, pins, pending, peers = nil, {}, {}, {}, {}, {}
 local channel = "DemonicAtlasEH"
@@ -138,7 +138,7 @@ local function pin(parent)
     w:SetScript("OnEnter",function(self)
         GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
         GameTooltip:SetText("Demonic Portal #"..self.id)
-        GameTooltip:AddLine(self.xy,1,1,1)
+        GameTooltip:AddLine(self.xy..(self.yards and ("   "..self.yards.." yd") or ""),1,1,1)
         local k,desc=status(self.id)
         local color=styles[k]
         GameTooltip:AddLine(desc,color[2],color[3],color[4])
@@ -153,6 +153,69 @@ local function pin(parent)
         else say("#"..self.id.." at "..self.xy) end
     end)
     return w
+end
+-- Cache the projected zone once. The movement loop only visits local sites.
+local zone,miniPins,elapsedMini={}, {}, 0
+local mapPending=true
+local outdoors={1400/3,400,1000/3,800/3,200,400/3}
+local indoors={300,240,180,120,80,50}
+local function updateMini()
+    if not Minimap then return end
+    local n=0
+    if mapPending and not WorldMapFrame:IsShown() and SetMapToCurrentZone then
+        SetMapToCurrentZone()
+        mapPending=false
+    end
+    local b=bounds()
+    local px,py=GetPlayerMapPosition("player")
+    if not b or not px or not py or (px==0 and py==0) or GetCurrentMapZone()<=0 then
+        zone={}
+    else
+        if zone.bounds~=b or zone.source~=index then
+            zone={bounds=b,source=index,sites={}}
+            for id,p in pairs(index) do
+                local x,y=project(p,b)
+                if x then
+                    table.insert(zone.sites,{id=id,x=x,y=y,xy=string.format("%.2f, %.2f",x*100,y*100)})
+                end
+            end
+        end
+        local width,height=math.abs(b[2]-b[1]),math.abs(b[4]-b[3])
+        local scale=IsIndoors and IsIndoors() and indoors or outdoors
+        local span=scale[Minimap:GetZoom()+1] or scale[1]
+        local w,h=Minimap:GetWidth(),Minimap:GetHeight()
+        local size=math.min(18,db.size)
+        local range=span*math.max(0,.5-(size/2+1)/math.max(1,math.min(w,h)))
+        local angle=GetCVar("rotateMinimap")=="1" and GetPlayerFacing() or 0
+        local c,s=math.cos(angle),math.sin(angle)
+        local best,nearest,known=nil,nil,0
+        for _,site in ipairs(zone.sites) do
+            local id=site.id
+            local found=db.known[id]
+            if found then known=known+1 end
+            if not db.hidden[id] and (found or db.scout) then
+                local east,north=(site.x-px)*width,(py-site.y)*height
+                local d2=east*east+north*north
+                if found and (not best or d2<best) then
+                    best,nearest=d2,site
+                end
+                if db.mini and d2<=range*range then
+                    n=n+1
+                    local m=miniPins[n] or pin(Minimap)
+                    miniPins[n]=m
+                    m.id,m.xy,m.yards=id,site.xy,math.floor(math.sqrt(d2)+.5)
+                    m:SetSize(size,size)
+                    m:ClearAllPoints()
+                    m:SetPoint("CENTER",Minimap,"CENTER",(east*c+north*s)*w/span,(north*c-east*s)*h/span)
+                    paint(m.icon,status(id))
+                    m:Show()
+                end
+            end
+        end
+        zone.summary=string.format("Zone  %d / %d discovered",known,#zone.sites)
+        zone.distance=nearest and string.format("Nearest known  #%d   %d yd   (%s)",nearest.id,math.sqrt(best)+.5,nearest.xy) or "No visible discoveries in this zone"
+    end
+    for i=n+1,#miniPins do miniPins[i]:Hide() end
 end
 local function draw()
     if not WorldMapFrame:IsShown() then return end
@@ -266,7 +329,7 @@ local function settings()
     else
         local p=CreateFrame("Frame","DemonicAtlasSettings",UIParent)
         panel=p
-        p:SetSize(356,458)
+        p:SetSize(356,558)
         p:SetPoint("CENTER",UIParent,"CENTER",0,0)
         p:SetFrameStrata("FULLSCREEN_DIALOG")
         p:SetClampedToScreen(true)
@@ -324,7 +387,7 @@ local function settings()
             label(22,y+5,title)
             toggles[key]=button(245,y,86,"",function() SlashCmdList.DEMONICATLAS(key) end)
         end
-        toggle(250,"all","Show possible sites")
+        toggle(250,"all","World map possible sites")
         toggle(280,"notify","Discovery messages")
         toggle(310,"sync","Share with players")
         local connection=label(22,344,"","GameFontHighlightSmall")
@@ -336,9 +399,15 @@ local function settings()
             refresh()
             draw()
         end)
-        label(22,408,"Right-click a map pin to hide it.","GameFontHighlightSmall")
-        label(22,425,"Restore a hidden pin with /da restore ID.","GameFontHighlightSmall")
+        toggle(401,"mini","Minimap portals")
+        toggle(431,"scout","Minimap possible sites")
+        local zoneLine=label(22,466,"","GameFontNormal")
+        local distance=label(22,486,"","GameFontHighlightSmall")
+        label(22,510,"Right-click a map pin to hide it.","GameFontHighlightSmall")
+        label(22,528,"Restore a hidden pin with /da restore ID.","GameFontHighlightSmall")
         refresh=function()
+            zoneLine:SetText(zone.summary or "Waiting for zone coordinates")
+            distance:SetText(zone.distance or "")
             stats:SetText(count(db.known).." discovered   /   "..count(db.hidden).." hidden   /   "..count(index).." possible")
             for k,icon in ipairs(samples) do
                 icon:SetSize(db.size,db.size)
@@ -352,13 +421,73 @@ local function settings()
     refresh()
     panel:Show()
 end
+local launcher
+local function placeLauncher()
+    launcher:ClearAllPoints()
+    launcher:SetPoint("CENTER",Minimap,"CENTER",math.cos(db.angle)*(Minimap:GetWidth()/2+5),math.sin(db.angle)*(Minimap:GetHeight()/2+5))
+end
+local function setupLauncher()
+    if not Minimap or launcher then return end
+    local b=CreateFrame("Button","DemonicAtlasMinimapButton",Minimap)
+    launcher=b
+    b:SetSize(32,32)
+    b:SetFrameLevel(Minimap:GetFrameLevel()+35)
+    local bg=b:CreateTexture(nil,"BACKGROUND")
+    bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    bg:SetPoint("CENTER")
+    bg:SetSize(25,25)
+    local icon=b:CreateTexture(nil,"ARTWORK")
+    icon:SetTexture(portalTexture)
+    icon:SetPoint("CENTER")
+    icon:SetSize(24,24)
+    icon:SetVertexColor(.65,1,.15)
+    local rim=b:CreateTexture(nil,"OVERLAY")
+    rim:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    rim:SetSize(54,54)
+    rim:SetPoint("TOPLEFT",0,0)
+    b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    b:SetScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_LEFT")
+        GameTooltip:SetText("Demonic Portal Atlas")
+        GameTooltip:AddLine(zone.summary or "Waiting for zone coordinates",1,1,1)
+        if zone.distance then GameTooltip:AddLine(zone.distance,.6,1,.75) end
+        GameTooltip:AddLine("Click for settings  /  Drag to move",1,.82,0)
+        GameTooltip:AddLine("Right-click to toggle minimap pins",1,.82,0)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    b:SetScript("OnDragStart",function(self)
+        GameTooltip:Hide()
+        self:SetScript("OnUpdate",function()
+            local x,y=GetCursorPosition()
+            local cx,cy=Minimap:GetCenter()
+            local scale=Minimap:GetEffectiveScale()
+            db.angle=math.atan2(y/scale-cy,x/scale-cx)
+            placeLauncher()
+        end)
+    end)
+    b:SetScript("OnDragStop",function(self) self:SetScript("OnUpdate",nil) end)
+    b:SetScript("OnClick",function(_,button)
+        if button=="RightButton" then SlashCmdList.DEMONICATLAS("mini") else settings() end
+    end)
+    placeLauncher()
+    b:Show()
+end
 SLASH_DEMONICATLAS1="/da"
 SLASH_DEMONICATLAS2="/demonicatlas"
 SlashCmdList.DEMONICATLAS=function(input)
     if not db then return end
     local cmd,arg=input:lower():match("^%s*(%S*)%s*(.-)%s*$")
     local id=tonumber(arg)
-    if cmd=="" or cmd=="settings" then settings() return
+    if cmd=="mini" or cmd=="scout" then
+        db[cmd]=not db[cmd]
+        say((cmd=="mini" and "Minimap portals" or "Possible minimap sites")..(db[cmd] and " enabled." or " disabled."))
+    elseif cmd=="button" then
+        db.angle=2.48
+        if launcher then placeLauncher() launcher:Show() end
+    elseif cmd=="" or cmd=="settings" then settings() return
     elseif cmd=="all" then
         db.all=not db.all
         say(db.all and "All definitions shown." or "Discovered sites only.")
@@ -397,18 +526,22 @@ SlashCmdList.DEMONICATLAS=function(input)
             say(packets.." server packets, "..unknown.." unresolved IDs.")
         end
     else
-        say("/da status, diag, all, add ID, remove ID, restore ID, sync, request, debug, notify, reindex")
+        say("/da mini, scout, button, status, diag, all, add ID, remove ID, restore ID, sync, request, debug, notify, reindex")
     end
+    updateMini()
     if panel and panel:IsShown() then refresh() end
     draw()
 end
-for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","CHAT_MSG_ADDON","CHAT_MSG_CHANNEL"}) do
+for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","CHAT_MSG_ADDON","CHAT_MSG_CHANNEL"}) do
     f:RegisterEvent(event)
 end
 f:SetScript("OnEvent",function(_,event,...)
     if event=="PLAYER_LOGIN" then
         DemonicAtlasDB=DemonicAtlasDB or {}
         db=DemonicAtlasDB
+        db.angle=db.angle or 2.48
+        if db.mini==nil then db.mini=true end
+        if db.scout==nil then db.scout=false end
         db.size=db.size or 18
         db.opacity=db.opacity or 100
         db.faint=db.faint or 45
@@ -417,15 +550,22 @@ f:SetScript("OnEvent",function(_,event,...)
         if db.sync==nil then db.sync=true end
         if db.notify==nil then db.notify=true end
         build()
+        setupLauncher()
         joinAt=GetTime()+30
-        say("0.2.0 loaded. "..count(index).." definitions. /da for settings")
+        say("0.3.0 loaded. "..count(index).." definitions. /da for settings")
     elseif not db then return
-    elseif event=="PLAYER_ENTERING_WORLD" then build()
+    elseif event=="PLAYER_ENTERING_WORLD" then mapPending=true build() setupLauncher()
+    elseif event=="ZONE_CHANGED_NEW_AREA" then mapPending=true
     elseif event=="CHAT_MSG_ADDON" then server(...)
     elseif event=="CHAT_MSG_CHANNEL" then receive(...) end
 end)
 f:SetScript("OnUpdate",function(_,dt)
     if not db then return end
+    elapsedMini=elapsedMini+dt
+    if elapsedMini>=.15 then
+        elapsedMini=0
+        updateMini()
+    end
     clock=clock+dt
     if clock<.75 then return end
     clock=0
