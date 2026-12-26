@@ -2,33 +2,39 @@
 
 <div align="center">
 
-**Project Ebonhold · World of Warcraft 3.3.5a · v0.3.2 development build**
+**Project Ebonhold · World of Warcraft 3.3.5a · v0.4.0 development build**
 
-**[Download v0.3.2 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
+**[Download v0.4.0 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
 
 </div>
 
 Demonic Portal Atlas remembers where you found a portal so you can return on another character or show a friend. When Ebonhold reports a discovery or use, Atlas saves the location and adds a pin to your zone map. You can also pick up locations from other players while you play.
 
 > [!IMPORTANT]
-> This first build has passed simulated Lua tests. We're still checking detection and sharing on the live realm. **A pin marks a location.** The portal may have closed since the last report.
+> Up to four portals can be open at once in a zone. Player-to-player sharing is still being tested. **A pin marks a location.** The portal may have closed since the last report.
 
 ## Install and find your first portal
 
 1. Open the source ZIP above and extract only the inner `DemonicAtlas` folder (including `Portal.tga`) into your Ebonhold installation's `Interface\AddOns` folder. You should see `Interface\AddOns\DemonicAtlas\DemonicAtlas.toc`.
 2. Restart WoW and enable **Demonic Portal Atlas** on the character selection screen.
 3. Type `/da status` to check that Atlas loaded the portal locations. The definition count tells you how many possible sites the client knows about.
-4. Open a zone map. By default you'll see your discoveries and community reports. **Type `/da all` to scout possible sites** before your first discovery. Repeat to return to the default view.
+4. Open a zone map. By default you'll see your discoveries, community locations and recent open reports. **Type `/da all` to scout possible sites** before your first discovery. Repeat to return to the default view.
+
+## New in 0.4.0
+
+- **Discovery alerts** fade out after a few seconds. Local discoveries include zone coordinates when the current zone map is available. Remote updates identify the sender and group multiple sites in a single message. Use **Preview alert** to test without recording or sharing anything.
+- **Portal statistics** show unique saved locations, personal discoveries, community-only sites and use reports since v0.4.0. A community site moves to personal when you discover it. The server reports portal use without identifying the player, so this figure cannot confirm personal completions.
+- **Recent open reports** cover the last 60 seconds in the displayed map area. A use or cooldown clears the green indication immediately. The timer only limits how long Atlas highlights a sighting. It does not predict respawns. Several sites may have been reported over that minute even though only four can be active at once.
 
 ## Around the minimap
 
-Look for the **green portal button** near the upper left rim. Left-click for settings, right-click to toggle nearby pins, or drag the button around the rim. Atlas remembers its position. Hover over the button for zone progress and the nearest visible known site's coordinates and approximate distance in yards. That site may be on cooldown.
+Look for the **green portal button** near the upper left rim. Left-click for settings, right-click to toggle nearby pins, or drag the button around the rim. Atlas remembers its position. Hover over the button for recent open reports in the map area and the nearest visible known site's coordinates and approximate distance in yards. That site may be on cooldown.
 
 Nearby discoveries and community reports appear automatically. Visible pins track movement and rotation each frame while the nearby site list refreshes separately. Enable **Minimap possible sites** separately to scout unconfirmed locations. Portal markers stay inside the minimap on a separate layer. Only the settings button sits on the rim. Distances are straight-line estimates within the current zone map. Pins can pause while browsing another zone or when coordinates are unavailable.
 
 ## Customize your map
 
-Type **`/da`** to open the movable settings panel. Adjust the portal size and set separate opacity levels for reported and possible sites. The six samples update as you change the settings. **Reset appearance** restores the 18 px size and 100% reported / 45% possible opacity without clearing your discoveries.
+Type **`/da`** to open the movable settings panel. Adjust the portal size and set separate opacity levels for reported and possible sites. Use **Edit** beside a category to choose its color. The + and − buttons override group opacity for that category on both maps. The switches on the right filter minimap markers by their current status. **Reset categories** restores default colors, opacity and filters. **Reset appearance** restores the 18 px size and 100% reported / 45% possible opacity without clearing your discoveries.
 
 ![Portal symbols in the order shown below, enlarged on a parchment background](docs/portal-colors.png)
 
@@ -38,7 +44,7 @@ Hover over a pin for its portal ID, coordinates and status. **Left-click** to pr
 
 | Portal color | Meaning |
 | --- | --- |
-| 🟢 Green | Last reported available |
+| 🟢 Green | Reported open in the last 60 seconds |
 | 🔴 Red | Reported cooldown. Hover for remaining time |
 | 🟠 Orange | Previously used this session |
 | 🟣 Purple | You discovered this location |
@@ -62,6 +68,7 @@ Use `/da sync` to turn sharing off or back on. Hiding a pin only affects your ac
 | `/da mini` | Toggle nearby minimap markers |
 | `/da scout` | Toggle possible sites on the minimap only |
 | `/da button` | Return the settings button to its starting position |
+| `/da stats` | Print location totals, use reports and recent sightings |
 | `/da status` | Check site counts, channel connection and recent peers |
 | `/da all` | Toggle possible sites |
 | `/da add ID` | Record a valid ID as a personal discovery and share it if sync is on |
@@ -77,7 +84,7 @@ Use `/da sync` to turn sharing off or back on. Hiding a pin only affects your ac
 
 **Missing a pin?** Turn on `/da debug` before approaching a portal. When the game alerts you, run `/da diag`, then repeat `/da debug` to stop logging. [Open an issue](https://github.com/egerborn/DemonicPortalAtlas/issues/new) with the zone, coordinates and diagnostic output. Crop out unrelated chat.
 
-**Testing with a friend?** Check `/da status` on both clients. Have one player discover a portal and the other open the same zone map. If the pin is missing, try `/da request` and include both status readouts in your report.
+**Testing with a friend?** Check `/da status` on both clients. Have one player discover a location the other has never saved. Compare `/da stats` before and after on the receiving client. The community count should increase and a pin should appear on the same zone map. Sync shares locations only, so the receiving client may show a blue pin while the discovering player sees green. If the pin is missing, try `/da request` and include both status readouts in your report.
 
 ---
 
