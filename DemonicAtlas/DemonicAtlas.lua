@@ -1,4 +1,4 @@
--- Demonic Portal Atlas 0.5.0 / Project Ebonhold 3.3.5a
+-- Demonic Portal Atlas 0.5.1 / Project Ebonhold 3.3.5a
 local f = CreateFrame("Frame")
 local db, index, state, pins, pending, peers = nil, {}, {}, {}, {}, {}
 local channel = "DemonicAtlasEH"
@@ -162,6 +162,43 @@ local function availableLine(m)
     end
     return string.format("Map %d   %d open   %d mapped   list age %ds",m,total,mapped,GetTime()-snap.at)
 end
+-- Ebonhold CS 1294 has no body. A returned SS list, not a local send,
+-- is the evidence that the atlas has actually refreshed.
+local due,limit,waiting,manual,misses=0,0,nil,false,0
+local function requestList(user)
+    local now=GetTime()
+    if now<limit then
+        if user then say("Refresh available in "..math.ceil(limit-now).."s.") end
+        return
+    end
+    local me=UnitName("player")
+    if not me or me=="" then return end
+    limit,due=now+30,now+60
+    waiting,manual=now,user
+    local service=EbonAPI and EbonAPI.Ebonhold
+    local ok,result
+    if service and type(service.RequestPortals)=="function" then
+        ok,result=pcall(service.RequestPortals)
+    elseif SendAddonMessage then
+        ok,result=pcall(SendAddonMessage,"AAM0x9","1294","WHISPER",me)
+    end
+    if not ok or result==false then
+        waiting=nil
+        due=now+300
+        if user or db.debug then say("Could not request the portal list. Keeping existing pins.") end
+    elseif waiting and (user or db.debug) then
+        say("Requested a fresh portal list. Waiting for the server.")
+    end
+end
+local function pollList(now)
+    if waiting and now-waiting>=12 then
+        waiting=nil
+        misses=misses+1
+        due=now+math.min(300,60*misses)
+        if manual or db.debug then say("No fresh list received. Keeping existing pins.") end
+    end
+    if db.autoRefresh and not waiting and now>=due then requestList(false) end
+end
 local function takeList(m,list,seq)
     local prev=snapshots[m]
     if prev and prev.seq>=seq then return end
@@ -183,7 +220,8 @@ local function takeList(m,list,seq)
         end
     end
     snapshots[m]={seq=seq,at=GetTime(),ids=ids}
-    if db.debug then say(availableLine(m)) end
+    if db.debug or (waiting and manual) then say("List received. "..availableLine(m)) end
+    waiting,misses,due=nil,0,GetTime()+60
 end
 local function changeState(m,id,secs,seq)
     local snap=snapshots[m]
@@ -202,7 +240,7 @@ local function changeState(m,id,secs,seq)
 end
 local function server(prefix,payload,kind,sender)
     if prefix~="AAM0x9" or kind~="WHISPER" or sender~=UnitName("player") then return end
-    if type(payload)~="string" then return end
+    if type(payload)~="string" or payload=="1294" or payload=="1294\t" then return end
     local name=logNames[payload:sub(1,4)]
     if not name then return end
     if db.capture and db.capture.active then record(name,payload) end
@@ -709,7 +747,7 @@ local function settings()
         toggle(280,"notify","Discovery messages")
         toggle(310,"sync","Share with players")
         local connection=label(22,344,"","GameFontHighlightSmall")
-        button(21,370,149,"Request updates",function()
+        button(21,370,149,"Request peer sites",function()
             if db.sync then askAt=0 say("Updates requested.") else say("Enable sharing first.") end
         end)
         button(181,370,150,"Reset appearance",function()
@@ -796,8 +834,9 @@ local function settings()
         label(359,448,"Server list filter","GameFontNormal")
         toggles.live=button(609,443,61,"",function() SlashCmdList.DEMONICATLAS("live") end)
         local serverLine=label(359,475,"","GameFontHighlightSmall")
-        label(359,499,"With a list, show open and engaged pins only.","GameFontHighlightSmall")
-        label(359,518,"Without a list, use your regular map settings.","GameFontHighlightSmall")
+        button(356,497,147,"Refresh server list",function() requestList(true) end)
+        toggles.autoRefresh=button(515,497,155,"",function() SlashCmdList.DEMONICATLAS("auto") end)
+        label(359,528,"Automatic refresh checks once a minute.","GameFontHighlightSmall")
         refresh=function()
             local total,personal,community=totals()
             breakdown:SetText(total.." total   /   "..personal.." personal   /   "..community.." community")
@@ -817,7 +856,9 @@ local function settings()
                 paint(icon,k)
             end
             for key,v in pairs(values) do v:SetText(db[key]..(key=="size" and " px" or "%")) end
-            for key,b in pairs(toggles) do b:SetText(db[key] and "|cff70ff99On|r" or "Off") end
+            for key,b in pairs(toggles) do
+                b:SetText((key=="autoRefresh" and "Auto refresh  " or "")..(db[key] and "|cff70ff99On|r" or "Off"))
+            end
             connection:SetText(not db.sync and "Sharing disabled" or (room()>0 and "Connected" or "Connecting").."   /   "..count(peers).." recent peers   /   "..received.." received")
         end
     end
@@ -885,7 +926,12 @@ SlashCmdList.DEMONICATLAS=function(input)
     local cmd,arg=input:lower():match("^%s*(%S*)%s*(.-)%s*$")
     local id=tonumber(arg)
     if cmd=="log" then logCommand(arg) return end
-    if cmd=="live" then
+    if cmd=="refresh" then requestList(true) return
+    elseif cmd=="auto" then
+        db.autoRefresh=not db.autoRefresh
+        if db.autoRefresh then due=math.max(limit,GetTime()) end
+        say(db.autoRefresh and "Automatic server refresh enabled." or "Automatic server refresh disabled.")
+    elseif cmd=="live" then
         db.live=not db.live
         say(db.live and "Server list filter enabled where available." or "Server list filter disabled.")
     elseif cmd=="mini" or cmd=="scout" then
@@ -935,6 +981,7 @@ SlashCmdList.DEMONICATLAS=function(input)
         if not next(snapshots) then say("No server list yet. Using regular map settings.") end
         for map in pairs(snapshots) do say(availableLine(map)) end
         if cmd=="diag" then
+            say("Auto refresh "..(db.autoRefresh and "on" or "off")..(waiting and ", awaiting list" or ""))
             say(fragments.." fragments, "..assembled.." assembled, "..dropped.." discarded.")
             local b,n=bounds(),0
             for _,p in pairs(index) do if project(p,b) then n=n+1 end end
@@ -942,7 +989,7 @@ SlashCmdList.DEMONICATLAS=function(input)
             say(packets.." server packets, "..unknown.." unresolved IDs.")
         end
     else
-        say("/da live, mini, scout, button, stats, status, diag, all, add ID, remove ID, restore ID, sync, request, log, debug, notify, reindex")
+        say("/da refresh, auto, live, mini, scout, button, stats, status, diag, all, add ID, remove ID, restore ID, sync, request, log, debug, notify, reindex")
     end
     updateMini()
     if panel and panel:IsShown() then refresh() end
@@ -961,6 +1008,8 @@ f:SetScript("OnEvent",function(_,event,...)
         db.off=db.off or {}
         db.uses=db.uses or 0
         db.angle=db.angle or 2.48
+        if db.autoRefresh==nil then db.autoRefresh=true end
+        due=GetTime()+15
         if db.live==nil then db.live=true end
         if db.mini==nil then db.mini=true end
         if db.scout==nil then db.scout=false end
@@ -974,10 +1023,17 @@ f:SetScript("OnEvent",function(_,event,...)
         build()
         setupLauncher()
         joinAt=GetTime()+30
-        say("0.5.0 loaded. "..count(index).." definitions. /da for settings")
+        say("0.5.1 loaded. "..count(index).." definitions. /da for settings")
     elseif not db then return
     elseif event=="PLAYER_LOGOUT" then record("logout")
-    elseif event=="PLAYER_ENTERING_WORLD" then mapPending=true build() setupLauncher()
+    elseif event=="PLAYER_ENTERING_WORLD" then
+        mapPending=true
+        build()
+        setupLauncher()
+        due=math.max(limit,GetTime()+15)
+        for _,snap in pairs(snapshots) do
+            if GetTime()-snap.at<5 then due=math.max(due,snap.at+60) end
+        end
     elseif event=="ZONE_CHANGED_NEW_AREA" then mapPending=true
     elseif event=="CHAT_MSG_ADDON" then server(...)
     elseif event=="CHAT_MSG_CHANNEL" then receive(...) end
@@ -995,6 +1051,7 @@ f:SetScript("OnUpdate",function(_,dt)
     if clock<.75 then return end
     clock=0
     expireGroups(GetTime())
+    pollList(GetTime())
     if db.capture and db.capture.active and time()>=db.capture.expires then record("timeout") end
     local now=GetTime()
     if not next(index) and now>=retryAt then retryAt=now+10 build() end
