@@ -2,9 +2,9 @@
 
 <div align="center">
 
-**Project Ebonhold · World of Warcraft 3.3.5a · v0.3.1 development build**
+**Project Ebonhold · World of Warcraft 3.3.5a · v0.3.2 development build**
 
-**[Download v0.3.1 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
+**[Download v0.3.2 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
 
 </div>
 
@@ -24,7 +24,7 @@ Demonic Portal Atlas remembers where you found a portal so you can return on ano
 
 Look for the **green portal button** near the upper left rim. Left-click for settings, right-click to toggle nearby pins, or drag the button around the rim. Atlas remembers its position. Hover over the button for zone progress and the nearest visible known site's coordinates and approximate distance in yards. That site may be on cooldown.
 
-Nearby discoveries and community reports appear automatically. Visible pins track movement and rotation each frame while the nearby site list refreshes separately. Enable **Minimap possible sites** separately to scout unconfirmed locations. Pins disappear outside the current zoom range. Distances are straight-line estimates within the current zone map. Pins can pause while browsing another zone or when coordinates are unavailable.
+Nearby discoveries and community reports appear automatically. Visible pins track movement and rotation each frame while the nearby site list refreshes separately. Enable **Minimap possible sites** separately to scout unconfirmed locations. Portal markers stay inside the minimap on a separate layer. Only the settings button sits on the rim. Distances are straight-line estimates within the current zone map. Pins can pause while browsing another zone or when coordinates are unavailable.
 
 ## Customize your map
 
