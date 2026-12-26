@@ -2,9 +2,9 @@
 
 <div align="center">
 
-**Project Ebonhold · World of Warcraft 3.3.5a · v0.1.0 preview**
+**Project Ebonhold · World of Warcraft 3.3.5a · v0.2.0 development build**
 
-**[Download DemonicAtlas-0.1.0.zip](https://github.com/egerborn/DemonicPortalAtlas/releases/download/v0.1.0/DemonicAtlas-0.1.0.zip)** · [Release notes](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
+**[Download v0.2.0 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
 
 </div>
 
@@ -15,16 +15,22 @@ Demonic Portal Atlas remembers where you found a portal so you can return on ano
 
 ## Install and find your first portal
 
-1. Download the addon ZIP above and extract it into your Ebonhold installation's `Interface\AddOns` folder. You should see `Interface\AddOns\DemonicAtlas\DemonicAtlas.toc`.
+1. Open the source ZIP above and extract only the inner `DemonicAtlas` folder (including `Portal.tga`) into your Ebonhold installation's `Interface\AddOns` folder. You should see `Interface\AddOns\DemonicAtlas\DemonicAtlas.toc`.
 2. Restart WoW and enable **Demonic Portal Atlas** on the character selection screen.
 3. Type `/da status` to check that Atlas loaded the portal locations. The definition count tells you how many possible sites the client knows about.
 4. Open a zone map. By default you'll see your discoveries and community reports. **Type `/da all` to scout possible sites** before your first discovery. Repeat to return to the default view.
+
+## Customize your map
+
+Type **`/da`** to open the movable settings panel. Adjust the portal size and set separate opacity levels for reported and possible sites. The six samples update as you change the settings. **Reset appearance** restores the 18 px size and 100% reported / 45% possible opacity without clearing your discoveries.
+
+![Portal symbols in the order shown below, enlarged on a parchment background](docs/portal-colors.png)
 
 ## Read the map
 
 Hover over a pin for its portal ID, coordinates and status. **Left-click** to print the coordinates in chat. **Right-click** and confirm to hide the pin on your account. Restore it with `/da restore 123`, replacing 123 with its ID.
 
-| Pin border | Meaning |
+| Portal color | Meaning |
 | --- | --- |
 | 🟢 Green | Last reported available |
 | 🔴 Red | Reported cooldown. Hover for remaining time |
@@ -46,6 +52,7 @@ Use `/da sync` to turn sharing off or back on. Hiding a pin only affects your ac
 
 | Command | Action |
 | --- | --- |
+| `/da` | Open or close settings |
 | `/da status` | Check site counts, channel connection and recent peers |
 | `/da all` | Toggle possible sites |
 | `/da add ID` | Record a valid ID as a personal discovery and share it if sync is on |

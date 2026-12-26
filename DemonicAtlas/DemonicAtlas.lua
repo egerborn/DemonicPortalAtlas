@@ -1,4 +1,4 @@
--- Demonic Portal Atlas 0.1.0 / Project Ebonhold 3.3.5a
+-- Demonic Portal Atlas 0.2.0 / Project Ebonhold 3.3.5a
 local f = CreateFrame("Frame")
 local db, index, state, pins, pending, peers = nil, {}, {}, {}, {}, {}
 local channel = "DemonicAtlasEH"
@@ -78,16 +78,31 @@ local function server(prefix,payload,kind,sender)
         if valid(id) then state[id]=n>0 and GetTime()+n or "open" end
     end
 end
+local portalTexture="Interface\\AddOns\\DemonicAtlas\\Portal"
+-- Label, RGB, relative opacity
+local styles={
+    {"Available",.28,1,.32,1},
+    {"Cooldown",1,.22,.16,.95},
+    {"Used",1,.61,.12,.76},
+    {"Personal",.84,.39,1,.98},
+    {"Community",.17,.85,1,.88},
+    {"Possible",.88,.9,1,1},
+}
+local function paint(icon,k)
+    local s=styles[k]
+    icon:SetVertexColor(s[2],s[3],s[4])
+    icon:SetAlpha((k==6 and db.faint or db.opacity*s[5])/100)
+end
 local function status(id)
     local s=state[id]
     if type(s)=="number" and s>GetTime() then
-        return "Reported cooldown: "..math.ceil(s-GetTime()).."s",1,.22,.18
+        return 2,"Reported cooldown: "..math.ceil(s-GetTime()).."s"
     end
-    if s=="seen" or s=="open" then return "Last reported available",.25,1,.4 end
-    if s=="used" then return "Previously used",1,.58,.2 end
-    if db.known[id]=="personal" then return "Personally discovered",.82,.35,1 end
-    if db.known[id] then return "Community report",.24,.8,1 end
-    return "Unconfirmed definition",.7,.7,.7
+    if s=="seen" or s=="open" then return 1,"Last reported available" end
+    if s=="used" then return 3,"Previously used" end
+    if db.known[id]=="personal" then return 4,"Personally discovered" end
+    if db.known[id] then return 5,"Community report" end
+    return 6,"Unconfirmed location"
 end
 local function bounds()
     local all=ProjectEbonhold and ProjectEbonhold.WorldMapBounds
@@ -117,17 +132,16 @@ local function pin(parent)
     w:SetSize(20,20)
     w:SetFrameLevel(parent:GetFrameLevel()+22)
     w:RegisterForClicks("LeftButtonUp","RightButtonUp")
-    w.edge=w:CreateTexture(nil,"BACKGROUND")
-    w.edge:SetAllPoints()
-    local icon=w:CreateTexture(nil,"ARTWORK")
-    icon:SetPoint("TOPLEFT",2,-2)
-    icon:SetPoint("BOTTOMRIGHT",-2,2)
-    icon:SetTexture("Interface\\Icons\\Spell_Shadow_PortalToUndercity")
+    w.icon=w:CreateTexture(nil,"ARTWORK")
+    w.icon:SetAllPoints(w)
+    w.icon:SetTexture(portalTexture)
     w:SetScript("OnEnter",function(self)
         GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
         GameTooltip:SetText("Demonic Portal #"..self.id)
         GameTooltip:AddLine(self.xy,1,1,1)
-        GameTooltip:AddLine(status(self.id))
+        local k,desc=status(self.id)
+        local color=styles[k]
+        GameTooltip:AddLine(desc,color[2],color[3],color[4])
         GameTooltip:AddLine("Right-click to hide",1,.82,0)
         GameTooltip:Show()
     end)
@@ -154,9 +168,8 @@ local function draw()
                     w.id,w.xy=id,string.format("%.2f, %.2f",x*100,y*100)
                     w:ClearAllPoints()
                     w:SetPoint("CENTER",parent,"TOPLEFT",x*parent:GetWidth(),-y*parent:GetHeight())
-                    local _,r,g,blue=status(id)
-                    w.edge:SetTexture(r,g,blue,1)
-                    w:SetAlpha((db.known[id] or state[id]) and 1 or .6)
+                    w:SetSize(db.size,db.size)
+                    paint(w.icon,status(id))
                     w:Show()
                 end
             end
@@ -246,13 +259,107 @@ local function sync(now)
         SendChatMessage("DA1 "..msg,"CHANNEL",nil,n)
     end
 end
+local panel,refresh
+local function settings()
+    if panel then
+        if panel:IsShown() then panel:Hide() return end
+    else
+        local p=CreateFrame("Frame","DemonicAtlasSettings",UIParent)
+        panel=p
+        p:SetSize(356,458)
+        p:SetPoint("CENTER",UIParent,"CENTER",0,0)
+        p:SetFrameStrata("FULLSCREEN_DIALOG")
+        p:SetClampedToScreen(true)
+        p:SetMovable(true)
+        p:EnableMouse(true)
+        p:RegisterForDrag("LeftButton")
+        p:SetScript("OnDragStart",function(self) self:StartMoving() end)
+        p:SetScript("OnDragStop",function(self) self:StopMovingOrSizing() end)
+        p:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,insets={left=5,right=5,top=5,bottom=5}})
+        p:SetBackdropColor(.025,.038,.058,.98)
+        table.insert(UISpecialFrames,"DemonicAtlasSettings")
+        local close=CreateFrame("Button",nil,p,"UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT",-5,-5)
+        close:SetScript("OnClick",function() p:Hide() end)
+        local function label(x,y,msg,font)
+            local t=p:CreateFontString(nil,"OVERLAY",font or "GameFontHighlight")
+            t:SetPoint("TOPLEFT",p,"TOPLEFT",x,-y)
+            t:SetText(msg)
+            return t
+        end
+        local function button(x,y,w,msg,action)
+            local b=CreateFrame("Button",nil,p,"UIPanelButtonTemplate")
+            b:SetPoint("TOPLEFT",p,"TOPLEFT",x,-y)
+            b:SetSize(w,23)
+            b:SetText(msg)
+            b:SetScript("OnClick",action)
+            return b
+        end
+        label(22,20,"Demonic Portal Atlas","GameFontNormalLarge")
+        local stats=label(22,48,"","GameFontHighlightSmall")
+        local samples,values,toggles={},{},{}
+        for k,s in ipairs(styles) do
+            local x,y=19+((k-1)%3)*107,72+math.floor((k-1)/3)*32
+            local icon=p:CreateTexture(nil,"ARTWORK")
+            icon:SetTexture(portalTexture)
+            icon:SetPoint("CENTER",p,"TOPLEFT",x+13,-y-13)
+            samples[k]=icon
+            label(x+29,y+7,s[1],"GameFontHighlightSmall")
+        end
+        local function adjust(y,key,title,step,low,high)
+            label(22,y+5,title)
+            values[key]=label(233,y+5,"","GameFontNormal")
+            local function change(delta)
+                db[key]=math.max(low,math.min(high,db[key]+delta))
+                refresh()
+                draw()
+            end
+            button(195,y,30,"-",function() change(-step) end)
+            button(301,y,30,"+",function() change(step) end)
+        end
+        adjust(148,"size","Portal size",2,12,28)
+        adjust(179,"opacity","Reported opacity",5,15,100)
+        adjust(210,"faint","Possible site opacity",5,10,100)
+        local function toggle(y,key,title)
+            label(22,y+5,title)
+            toggles[key]=button(245,y,86,"",function() SlashCmdList.DEMONICATLAS(key) end)
+        end
+        toggle(250,"all","Show possible sites")
+        toggle(280,"notify","Discovery messages")
+        toggle(310,"sync","Share with players")
+        local connection=label(22,344,"","GameFontHighlightSmall")
+        button(21,370,149,"Request updates",function()
+            if db.sync then askAt=0 say("Updates requested.") else say("Enable sharing first.") end
+        end)
+        button(181,370,150,"Reset appearance",function()
+            db.size,db.opacity,db.faint=18,100,45
+            refresh()
+            draw()
+        end)
+        label(22,408,"Right-click a map pin to hide it.","GameFontHighlightSmall")
+        label(22,425,"Restore a hidden pin with /da restore ID.","GameFontHighlightSmall")
+        refresh=function()
+            stats:SetText(count(db.known).." discovered   /   "..count(db.hidden).." hidden   /   "..count(index).." possible")
+            for k,icon in ipairs(samples) do
+                icon:SetSize(db.size,db.size)
+                paint(icon,k)
+            end
+            for key,v in pairs(values) do v:SetText(db[key]..(key=="size" and " px" or "%")) end
+            for key,b in pairs(toggles) do b:SetText(db[key] and "|cff70ff99On|r" or "Off") end
+            connection:SetText(not db.sync and "Sharing disabled" or (room()>0 and "Connected" or "Connecting").."   /   "..count(peers).." recent peers   /   "..received.." received")
+        end
+    end
+    refresh()
+    panel:Show()
+end
 SLASH_DEMONICATLAS1="/da"
 SLASH_DEMONICATLAS2="/demonicatlas"
 SlashCmdList.DEMONICATLAS=function(input)
     if not db then return end
     local cmd,arg=input:lower():match("^%s*(%S*)%s*(.-)%s*$")
     local id=tonumber(arg)
-    if cmd=="all" then
+    if cmd=="" or cmd=="settings" then settings() return
+    elseif cmd=="all" then
         db.all=not db.all
         say(db.all and "All definitions shown." or "Discovered sites only.")
     elseif cmd=="remove" then hide(id)
@@ -292,6 +399,7 @@ SlashCmdList.DEMONICATLAS=function(input)
     else
         say("/da status, diag, all, add ID, remove ID, restore ID, sync, request, debug, notify, reindex")
     end
+    if panel and panel:IsShown() then refresh() end
     draw()
 end
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","CHAT_MSG_ADDON","CHAT_MSG_CHANNEL"}) do
@@ -301,13 +409,16 @@ f:SetScript("OnEvent",function(_,event,...)
     if event=="PLAYER_LOGIN" then
         DemonicAtlasDB=DemonicAtlasDB or {}
         db=DemonicAtlasDB
+        db.size=db.size or 18
+        db.opacity=db.opacity or 100
+        db.faint=db.faint or 45
         db.known=db.known or {}
         db.hidden=db.hidden or {}
         if db.sync==nil then db.sync=true end
         if db.notify==nil then db.notify=true end
         build()
         joinAt=GetTime()+30
-        say("0.1.0 loaded. "..count(index).." definitions. /da status")
+        say("0.2.0 loaded. "..count(index).." definitions. /da for settings")
     elseif not db then return
     elseif event=="PLAYER_ENTERING_WORLD" then build()
     elseif event=="CHAT_MSG_ADDON" then server(...)
@@ -322,5 +433,6 @@ f:SetScript("OnUpdate",function(_,dt)
     if not next(index) and now>=retryAt then retryAt=now+10 build() end
     for name,t in pairs(peers) do if now-t>130 then peers[name]=nil end end
     sync(now)
+    if panel and panel:IsShown() then refresh() end
     draw()
 end)
