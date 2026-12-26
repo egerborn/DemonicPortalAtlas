@@ -2,9 +2,9 @@
 
 <div align="center">
 
-**Project Ebonhold · World of Warcraft 3.3.5a · v0.4.0 development build**
+**Project Ebonhold · World of Warcraft 3.3.5a · v0.4.1 development build**
 
-**[Download v0.4.0 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
+**[Download v0.4.1 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
 
 </div>
 
@@ -79,6 +79,14 @@ Use `/da sync` to turn sharing off or back on. Hiding a pin only affects your ac
 | `/da reindex` | Reload portal definitions from the client |
 
 </details>
+
+## Optional cooldown log
+
+1. Before approaching a portal, run `/da log start`. This replaces any previous stopped capture.
+2. Run `/da log mark` when you finish. Leave the capture running for follow-up messages. Use `/da log` to check the message count.
+3. Run `/reload` to stop and save. Look for `DemonicAtlasDB.capture` in the account's SavedVariables file for DemonicAtlas.
+
+Only Ebonhold portal messages 1294–1297 and local markers are recorded, with receipt time, elapsed milliseconds, zone and map context. The capture stays local. It stops on logout, after 30 minutes, at 2,000 entries or with `/da log stop`. Use `/da log clear` to remove it. Reload to flush changes to disk.
 
 ## Help test the preview
 
