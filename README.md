@@ -2,9 +2,9 @@
 
 <div align="center">
 
-**Project Ebonhold · World of Warcraft 3.3.5a · v0.5.0 development build**
+**Project Ebonhold · World of Warcraft 3.3.5a · v0.5.1 development build**
 
-**[Download v0.5.0 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
+**[Download v0.5.1 source ZIP](https://github.com/egerborn/DemonicPortalAtlas/archive/refs/heads/main.zip)** · [Previous release (0.1.0)](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.1.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
 
 </div>
 
@@ -20,9 +20,15 @@ Demonic Portal Atlas remembers where you found a portal so you can return on ano
 3. Type `/da status` to check that Atlas loaded the portal locations. The definition count tells you how many possible sites the client knows about.
 4. Open a zone map. Check `/da diag` after changing continents to see the list age, reported open count, matched coordinates and fragment totals.
 
-## Server lists in 0.5.0
+## Refreshing the server list
 
-Atlas now joins split Ebonhold messages, even when a portal ID spans two fragments. The **Server list filter** starts enabled. When a complete open list arrives for a continent, its maps show open portals and estimated encounters. Without a list, regular discovery settings apply. Lists last for the current UI session and can become stale. A change of continent has triggered fresh lists in testing. Login and reload behavior is still unverified.
+Atlas requests a new list for the current continent after 60 seconds without a full update. If no list arrives on login, the first check runs after 15 seconds. Use **Refresh server list** in settings or `/da refresh` for a manual check. Requests are spaced at least 30 seconds apart. Atlas keeps the last list and slows down retries if the realm doesn't answer. Check list age with `/da diag`.
+
+Use `/da auto` to toggle automatic requests. Player sync remains separate. These requests use [Ebonhold's portal request](https://github.com/Siphelis/EbonAPI/blob/main/Documentation/reference/actions-world.md#requestportals). Live realm response testing is in progress.
+
+## Server lists
+
+Atlas now joins split Ebonhold messages, even when a portal ID spans two fragments. The **Server list filter** starts enabled. When a complete open list arrives for a continent, its maps show open portals and estimated encounters. Without a list, regular discovery settings apply. Lists last for the current UI session and can become stale. A change of continent has triggered fresh lists in testing. A full list also arrived after a UI reload in testing.
 
 - Use **`/da live`** to toggle the filter. Turning on possible sites with `/da all` or `/da scout` also disables the filter.
 - **Green** follows the latest list and subsequent state reports. Without a list, a sighting stays green for 60 seconds. A missing ID alone cannot establish a cooldown.
@@ -77,6 +83,8 @@ Use `/da sync` to turn sharing off or back on. Hiding a pin only affects your ac
 | `/da mini` | Toggle nearby minimap markers |
 | `/da scout` | Toggle possible sites on the minimap only |
 | `/da button` | Return the settings button to its starting position |
+| `/da refresh` | Request the current continent’s server list |
+| `/da auto` | Toggle automatic server refresh |
 | `/da live` | Toggle the server list filter on both maps |
 | `/da stats` | Print location totals, use reports and recent sightings |
 | `/da status` | Check site counts, channel connection and recent peers |
