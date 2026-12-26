@@ -1,4 +1,4 @@
--- Demonic Portal Atlas 0.3.0 / Project Ebonhold 3.3.5a
+-- Demonic Portal Atlas 0.3.1 / Project Ebonhold 3.3.5a
 local f = CreateFrame("Frame")
 local db, index, state, pins, pending, peers = nil, {}, {}, {}, {}, {}
 local channel = "DemonicAtlasEH"
@@ -159,6 +159,36 @@ local zone,miniPins,elapsedMini={}, {}, 0
 local mapPending=true
 local outdoors={1400/3,400,1000/3,800/3,200,400/3}
 local indoors={300,240,180,120,80,50}
+-- Refresh membership and styles on a timer. Only move active pins per frame.
+local activeMini=0
+local function moveMini(px,py)
+    if activeMini==0 then return end
+    if not px then px,py=GetPlayerMapPosition("player") end
+    if not px or not py or (px==0 and py==0) or zone.bounds~=bounds() then
+        for i=1,activeMini do miniPins[i]:Hide() miniPins[i].visible=false end
+        activeMini=0
+        elapsedMini=.15
+        return
+    end
+    local angle=zone.rotate and GetPlayerFacing() or 0
+    if px==zone.px and py==zone.py and angle==zone.angle then return end
+    zone.px,zone.py,zone.angle=px,py,angle
+    local c,s=math.cos(angle),math.sin(angle)
+    for i=1,activeMini do
+        local m=miniPins[i]
+        local east=(m.site.x-px)*zone.width
+        local north=(py-m.site.y)*zone.height
+        local d2=east*east+north*north
+        if d2<=zone.range2 then
+            m.yards=math.floor(math.sqrt(d2)+.5)
+            m:SetPoint("CENTER",Minimap,"CENTER",(east*c+north*s)*zone.sx,(north*c-east*s)*zone.sy)
+            if not m.visible then m:Show() m.visible=true end
+        elseif m.visible then
+            m:Hide()
+            m.visible=false
+        end
+    end
+end
 local function updateMini()
     if not Minimap then return end
     local n=0
@@ -186,8 +216,10 @@ local function updateMini()
         local w,h=Minimap:GetWidth(),Minimap:GetHeight()
         local size=math.min(18,db.size)
         local range=span*math.max(0,.5-(size/2+1)/math.max(1,math.min(w,h)))
-        local angle=GetCVar("rotateMinimap")=="1" and GetPlayerFacing() or 0
-        local c,s=math.cos(angle),math.sin(angle)
+        zone.rotate=GetCVar("rotateMinimap")=="1"
+        zone.width,zone.height=width,height
+        if zone.sx~=w/span or zone.sy~=h/span or zone.range2~=range*range then zone.px=nil end
+        zone.sx,zone.sy,zone.range2=w/span,h/span,range*range
         local best,nearest,known=nil,nil,0
         for _,site in ipairs(zone.sites) do
             local id=site.id
@@ -203,19 +235,26 @@ local function updateMini()
                     n=n+1
                     local m=miniPins[n] or pin(Minimap)
                     miniPins[n]=m
-                    m.id,m.xy,m.yards=id,site.xy,math.floor(math.sqrt(d2)+.5)
-                    m:SetSize(size,size)
-                    m:ClearAllPoints()
-                    m:SetPoint("CENTER",Minimap,"CENTER",(east*c+north*s)*w/span,(north*c-east*s)*h/span)
-                    paint(m.icon,status(id))
-                    m:Show()
+                    if m.site~=site or n>activeMini then zone.px=nil end
+                    m.id,m.xy,m.site=id,site.xy,site
+                    if m.size~=size then m:SetSize(size,size) m.size=size end
+                    local style=status(id)
+                    if m.style~=style or m.opacity~=db.opacity or m.faint~=db.faint then
+                        paint(m.icon,style)
+                        m.style,m.opacity,m.faint=style,db.opacity,db.faint
+                    end
                 end
             end
         end
         zone.summary=string.format("Zone  %d / %d discovered",known,#zone.sites)
         zone.distance=nearest and string.format("Nearest known  #%d   %d yd   (%s)",nearest.id,math.sqrt(best)+.5,nearest.xy) or "No visible discoveries in this zone"
     end
-    for i=n+1,#miniPins do miniPins[i]:Hide() end
+    for i=n+1,activeMini do
+        miniPins[i]:Hide()
+        miniPins[i].visible=false
+    end
+    activeMini=n
+    moveMini(px,py)
 end
 local function draw()
     if not WorldMapFrame:IsShown() then return end
@@ -552,7 +591,7 @@ f:SetScript("OnEvent",function(_,event,...)
         build()
         setupLauncher()
         joinAt=GetTime()+30
-        say("0.3.0 loaded. "..count(index).." definitions. /da for settings")
+        say("0.3.1 loaded. "..count(index).." definitions. /da for settings")
     elseif not db then return
     elseif event=="PLAYER_ENTERING_WORLD" then mapPending=true build() setupLauncher()
     elseif event=="ZONE_CHANGED_NEW_AREA" then mapPending=true
@@ -565,6 +604,8 @@ f:SetScript("OnUpdate",function(_,dt)
     if elapsedMini>=.15 then
         elapsedMini=0
         updateMini()
+    elseif activeMini>0 then
+        moveMini()
     end
     clock=clock+dt
     if clock<.75 then return end
