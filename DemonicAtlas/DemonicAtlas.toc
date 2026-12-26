@@ -1,6 +1,6 @@
 ## Interface: 30300
 ## Title: Demonic Portal Atlas
-## Version: 0.6.0
+## Version: 1.0.0
 ## Notes: Server-reported Demonic Portals, zone alerts and minimap tracking for Ebonhold. /da
 ## SavedVariables: DemonicAtlasDB
 DemonicAtlas.lua

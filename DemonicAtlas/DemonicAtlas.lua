@@ -1,4 +1,4 @@
--- Demonic Portal Atlas 0.6.0 / Project Ebonhold 3.3.5a
+-- Demonic Portal Atlas 1.0.0 / Project Ebonhold 3.3.5a
 local f = CreateFrame("Frame")
 local db,index,state,pins=nil,{},{},{}
 local clock,retryAt,packets,unknown=0,0,0,0
@@ -677,7 +677,7 @@ local function settings()
         sigil:SetVertexColor(.65,1,.14)
         sigil:SetPoint("TOPLEFT",18,-15)
         label(84,23,"Demonic Portal Atlas","GameFontNormalLarge")
-        label(85,48,"|cffadeda7PROJECT EBONHOLD     /     0.6.0|r","GameFontHighlightSmall")
+        label(85,48,"|cffadeda7PROJECT EBONHOLD     /     1.0.0|r","GameFontHighlightSmall")
         local pages={page(),page(),page()}
         local tabs={}
         local function selectTab(k)
@@ -987,7 +987,7 @@ f:SetScript("OnEvent",function(_,event,...)
         if db.notify==nil then db.notify=true end
         build()
         setupLauncher()
-        if db.debug then say("0.6.0 loaded. /da for settings") end
+        if db.debug then say("1.0.0 loaded. /da for settings") end
     elseif not db then return
     elseif event=="PLAYER_LOGOUT" then record("logout")
     elseif event=="PLAYER_ENTERING_WORLD" then

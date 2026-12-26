@@ -2,18 +2,24 @@
 
 <div align="center">
 
-**Project Ebonhold · World of Warcraft 3.3.5a · v0.6.0**
+**Project Ebonhold · World of Warcraft 3.3.5a · v1.0.0**
 
-**[Download DemonicAtlas-0.6.0.zip](https://github.com/egerborn/DemonicPortalAtlas/releases/download/v0.6.0/DemonicAtlas-0.6.0.zip)** · [Release notes](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v0.6.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
+**[Download DemonicAtlas-1.0.0.zip](https://github.com/egerborn/DemonicPortalAtlas/releases/download/v1.0.0/DemonicAtlas-1.0.0.zip)** · [Release notes](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v1.0.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
 
 </div>
 
 Find open Demonic Portals before you start flying. Atlas reads the current continent’s portal list directly from Project Ebonhold, marks the sites on your zone maps and follows nearby portals on the minimap. It works solo, without a shared chat channel or companion app.
 
+## In game
+
+[![Icecrown with green open portals, a purple discovery and gray possible sites](docs/icecrown.png)](docs/icecrown.png)
+
+*Icecrown with possible sites enabled. Turn on the server list filter to focus on open and engaged portals.*
+
 ## Start here
 
 1. Extract the **DemonicAtlas** folder from the download into `Interface\AddOns`. Check that `Interface\AddOns\DemonicAtlas\DemonicAtlas.toc` exists.
-2. Restart WoW for a new installation. Upgrading from 0.5.1? Replace the addon files and type `/reload`. Your saved sites and marker preferences carry over.
+2. Restart WoW for a new installation. Upgrading from 0.6.0? Replace the addon files and type `/reload`. Your saved sites and marker preferences carry over.
 3. Click the **green portal on the minimap rim** or type **`/da`**. Check **Overview** for the latest list, then open a zone map and look for green portals.
 
 > [!TIP]
@@ -36,6 +42,12 @@ Hover over a pin for its coordinates and ID. Left-click to print them in chat. R
 
 ## Inside the atlas
 
+| Overview | Markers | Alerts |
+|:---:|:---:|:---:|
+| [![Portal counts and refresh controls](docs/overview.png)](docs/overview.png) | [![Marker colors and opacity](docs/markers.png)](docs/markers.png) | [![Zone notifications and sound settings](docs/alerts.png)](docs/alerts.png) |
+
+*Select a screenshot to enlarge it. These panels show the 0.6.0 preview. The controls are unchanged in 1.0.0.*
+
 | Tab | Controls |
 | --- | --- |
 | **Overview** | Zone and continent counts, nearest portal, list age, refresh interval and map filters |
@@ -52,11 +64,9 @@ Atlas applies incoming changes as they arrive and requests another list after **
 
 Counts reflect the last server information, including sites you have hidden. The zone count uses map bounds and available area information. Adjacent zones can overlap. An expired encounter timer does not guarantee a respawn.
 
-## What changed in 0.6.0
+## First stable release
 
-- Replaced player sync with direct server updates. Atlas no longer joins a sharing channel or broadcasts your discoveries.
-- Added a three-tab panel, local opening alerts, an optional ping and adjustable refresh timing.
-- Kept encounter timers running across refreshes and moved packet diagnostics out of normal play.
+Version 1.0.0 packages the tested 0.6.0 build with the same controls and saved data format. [Read the changelog](CHANGELOG.md) for upgrade notes and known limitations.
 
 <details>
 <summary><strong>Commands and troubleshooting</strong></summary>
