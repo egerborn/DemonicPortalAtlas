@@ -1,4 +1,4 @@
--- Demonic Portal Atlas 0.4.1 / Project Ebonhold 3.3.5a
+-- Demonic Portal Atlas 0.5.0 / Project Ebonhold 3.3.5a
 local f = CreateFrame("Frame")
 local db, index, state, pins, pending, peers = nil, {}, {}, {}, {}, {}
 local channel = "DemonicAtlasEH"
@@ -99,18 +99,125 @@ local function logCommand(arg)
         say("No capture. /da log start")
     end
 end
+-- Groups are delivered independently of the displayed map. A fragment
+-- boundary may fall inside a decimal ID, so join bytes before parsing.
+local groups,snapshots,changed,engaged={},{},{},{}
+local serial,fragments,assembled,dropped=0,0,0,0
+local function expireGroups(now)
+    for k,g in pairs(groups) do
+        if now-g.start>=10 then
+            if not g.done then dropped=dropped+1 end
+            groups[k]=nil
+        end
+    end
+end
+local function unpackPortal(raw)
+    serial=serial+1
+    local op,key,i,n,data=raw:match("^(129[45])\t@(%x+)\t(%d+)/(%d+)\t(.*)$")
+    if not op then return raw,serial end
+    fragments=fragments+1
+    i,n=tonumber(i),tonumber(n)
+    if n<1 or n>256 or i<1 or i>n or #data>255 then dropped=dropped+1 return end
+    local now=GetTime()
+    expireGroups(now)
+    key=op..":"..key
+    local g=groups[key]
+    if not g then
+        if count(groups)>=64 then dropped=dropped+1 return end
+        g={start=now,seq=serial,total=n,parts={},got=0}
+        groups[key]=g
+    end
+    if g.done then return end
+    if n~=g.total or (g.parts[i] and g.parts[i]~=data) then
+        g.done=true
+        dropped=dropped+1
+        return
+    end
+    if g.parts[i] then return end
+    g.parts[i]=data
+    g.got=g.got+1
+    if g.got~=n then return end
+    local joined=table.concat(g.parts,"",1,n)
+    g.done,g.parts=true,nil
+    assembled=assembled+1
+    return op.."\t"..joined,g.seq
+end
+
+local function isOpen(id)
+    local p=index[id]
+    local snap=p and snapshots[p.map]
+    if snap then return snap.ids[id] end
+    return reported[id] and GetTime()-reported[id]<60
+end
+local function liveMap(m)
+    return db.live and snapshots[m]~=nil
+end
+local function availableLine(m)
+    local snap=snapshots[m]
+    if not snap then return "Waiting for a server list" end
+    local mapped,total=0,0
+    for id in pairs(snap.ids) do
+        total=total+1
+        if index[id] and index[id].map==m then mapped=mapped+1 end
+    end
+    return string.format("Map %d   %d open   %d mapped   list age %ds",m,total,mapped,GetTime()-snap.at)
+end
+local function takeList(m,list,seq)
+    local prev=snapshots[m]
+    if prev and prev.seq>=seq then return end
+    local ids={}
+    if list~="" then
+        for word in (list..","):gmatch("([^,]*),") do
+            if not word:match("^%d+$") or #word>10 then dropped=dropped+1 return end
+            ids[tonumber(word)]=true
+        end
+    end
+    -- A state change received during assembly wins over the older list.
+    for id,v in pairs(changed) do
+        if v.map==m then
+            if v.seq>seq then
+                ids[id]=v.open or nil
+            else
+                state[id],reported[id],engaged[id],changed[id]=nil,nil,nil,nil
+            end
+        end
+    end
+    snapshots[m]={seq=seq,at=GetTime(),ids=ids}
+    if db.debug then say(availableLine(m)) end
+end
+local function changeState(m,id,secs,seq)
+    local snap=snapshots[m]
+    if (snap and seq<snap.seq) or (changed[id] and changed[id].seq>seq) then return end
+    local now=GetTime()
+    local open=secs==0
+    changed[id]={map=m,seq=seq,open=open}
+    if snap then snap.ids[id]=open or nil end
+    reported[id]=open and now or nil
+    if secs==600 or secs==-1 then
+        if not engaged[id] or engaged[id]<=now then engaged[id]=now+75 end
+    else
+        engaged[id]=nil
+    end
+    state[id]=open and "open" or (secs==-1 and "used" or now+secs)
+end
 local function server(prefix,payload,kind,sender)
     if prefix~="AAM0x9" or kind~="WHISPER" or sender~=UnitName("player") then return end
-    if db.capture and db.capture.active and type(payload)=="string" then
-        local name=logNames[payload:sub(1,4)]
-        if name then record(name,payload) end
-    end
-    local op,m,body=payload:match("^(129[4567])\t?(%d+)|(.+)$")
-    if not op then return end
+    if type(payload)~="string" then return end
+    local name=logNames[payload:sub(1,4)]
+    if not name then return end
+    if db.capture and db.capture.active then record(name,payload) end
+    local raw,seq=unpackPortal(payload)
+    if not raw then return end
+    local op,m,body=raw:match("^(129[4567])\t?(%d+)|(.*)$")
+    if not op then dropped=dropped+1 return end
     packets=packets+1
     m=tonumber(m)
     if db.debug then say("Server "..op.." / map "..m) end
     if not next(index) then build() end
+    if op=="1294" then
+        local list=body:match("^open|(.*)$")
+        if list then takeList(m,list,seq) return end
+    end
     local function valid(id)
         return index[id] and index[id].map==m
     end
@@ -121,31 +228,29 @@ local function server(prefix,payload,kind,sender)
         if op=="1297" then
             if not usedAt[id] or now-usedAt[id]>5 then db.uses=db.uses+1 end
             usedAt[id]=now
-            reported[id]=nil
-        else
-            reported[id]=now
         end
-        state[id]=op=="1296" and "seen" or "used"
+        changeState(m,id,op=="1296" and 0 or -1,seq)
         learn(id,true)
         return
     end
+    if body~="" then
+        for pair in (body..","):gmatch("([^,]*),") do
+            if not pair:match("^%d+:%d+$") then dropped=dropped+1 return end
+        end
+    end
+    -- Legacy full cooldown lists carry no explicit open set.
     if op=="1294" then
-        for id in pairs(state) do if valid(id) then state[id],reported[id]=nil,nil end end
-        local list=body:match("^open|(.*)$")
-        if list then
-            for s in list:gmatch("%d+") do
-                local id=tonumber(s)
-                if valid(id) then state[id],reported[id]="open",GetTime() end
+        if snapshots[m] and seq<=snapshots[m].seq then return end
+        snapshots[m]=nil
+        for id,v in pairs(changed) do
+            if v.map==m and v.seq<=seq then
+                state[id],reported[id],engaged[id],changed[id]=nil,nil,nil,nil
             end
-            return
         end
     end
     for s,secs in body:gmatch("(%d+):(%d+)") do
         local id,n=tonumber(s),tonumber(secs)
-        if valid(id) then
-            state[id]=n>0 and GetTime()+n or "open"
-            reported[id]=n==0 and GetTime() or nil
-        end
+        if valid(id) or not index[id] then changeState(m,id,n,seq) end
     end
 end
 local portalTexture="Interface\\AddOns\\DemonicAtlas\\Portal"
@@ -153,7 +258,7 @@ local portalTexture="Interface\\AddOns\\DemonicAtlas\\Portal"
 local styles={
     {"Available",.28,1,.32,1},
     {"Cooldown",1,.22,.16,.95},
-    {"Used",1,.61,.12,.76},
+    {"Engaged",1,.87,.10,.95},
     {"Personal",.84,.39,1,.98},
     {"Community",.17,.85,1,.88},
     {"Possible",.88,.9,1,1},
@@ -173,12 +278,15 @@ local function paint(icon,k)
 end
 local function status(id,compact)
     local s=state[id]
+    if engaged[id] and engaged[id]>GetTime() then
+        if compact then return 3 end
+        return 3,"Estimated encounter: "..math.ceil(engaged[id]-GetTime()).."s remaining"
+    end
     if type(s)=="number" and s>GetTime() then
         if compact then return 2 end
         return 2,"Reported cooldown: "..math.ceil(s-GetTime()).."s"
     end
-    if reported[id] and GetTime()-reported[id]<60 then return 1,"Reported open within 60s" end
-    if s=="used" then return 3,"Previously used" end
+    if isOpen(id) then return 1,"Last reported open by server" end
     if db.known[id]=="personal" then return 4,"Personally discovered" end
     if db.known[id] then return 5,"Community report" end
     return 6,"Unconfirmed location"
@@ -276,7 +384,7 @@ local function pin(parent)
     w.icon=w:CreateTexture(nil,"ARTWORK")
     w.icon:SetAllPoints(w)
     w.icon:SetTexture(portalTexture)
-    w:SetScript("OnEnter",function(self)
+    local function tooltip(self)
         GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
         GameTooltip:SetText("Demonic Portal #"..self.id)
         GameTooltip:AddLine(self.xy..(self.yards and ("   "..self.yards.." yd") or ""),1,1,1)
@@ -285,8 +393,20 @@ local function pin(parent)
         GameTooltip:AddLine(desc,color[2],color[3],color[4])
         GameTooltip:AddLine("Right-click to hide",1,.82,0)
         GameTooltip:Show()
+    end
+    w:SetScript("OnEnter",function(self)
+        tooltip(self)
+        self.delay=0
+        self:SetScript("OnUpdate",function(pin,dt)
+            pin.delay=pin.delay+dt
+            if pin.delay>.25 and GameTooltip:IsOwned(pin) then pin.delay=0 tooltip(pin) end
+        end)
     end)
-    w:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    w:SetScript("OnLeave",function(self) self:SetScript("OnUpdate",nil) GameTooltip:Hide() end)
+    w:SetScript("OnHide",function(self)
+        self:SetScript("OnUpdate",nil)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     w:SetScript(mini and "OnMouseUp" or "OnClick",function(self,button)
         if button~="LeftButton" and button~="RightButton" then return end
         if button=="RightButton" then
@@ -369,15 +489,17 @@ local function updateMini()
         if zone.sx~=w/span or zone.sy~=h/span or zone.range2~=range*range then zone.px=nil end
         zone.sx,zone.sy,zone.range2=w/span,h/span,range*range
         local best,nearest,recent=nil,nil,0
+        local live=liveMap(tonumber(b[5]))
         for _,site in ipairs(zone.sites) do
             local id=site.id
             local found=db.known[id]
             local style=status(id,true)
             if style==1 then recent=recent+1 end
-            if not db.hidden[id] and (found or db.scout or style==1) and enabled(style) then
+            local active=style==1 or style==3
+            if not db.hidden[id] and (active or (not live and (found or db.scout or style==2))) and enabled(style) then
                 local east,north=(site.x-px)*width,(py-site.y)*height
                 local d2=east*east+north*north
-                if found and (not best or d2<best) then
+                if (style==1 or (not live and found)) and (not best or d2<best) then
                     best,nearest=d2,site
                 end
                 if db.mini and d2<=range*range then
@@ -395,8 +517,8 @@ local function updateMini()
                 end
             end
         end
-        zone.summary=recent>0 and ("Open reports in map area (60s)  "..recent) or "No recent open reports in map area"
-        zone.distance=nearest and string.format("Nearest known  #%d   %d yd   (%s)",nearest.id,math.sqrt(best)+.5,nearest.xy) or "No visible discoveries in this zone"
+        zone.summary=(snapshots[tonumber(b[5])] and "Reported open in map area  " or "Recent sightings (60s)  ")..recent
+        zone.distance=nearest and string.format(live and "Nearest open  #%d   %d yd   (%s)" or "Nearest known  #%d   %d yd   (%s)",nearest.id,math.sqrt(best)+.5,nearest.xy) or (live and "No visible open portals in this area" or "No visible discoveries in this zone")
     end
     for i=n+1,activeMini do
         miniPins[i]:Hide()
@@ -408,8 +530,11 @@ local function draw()
     if not WorldMapFrame:IsShown() then return end
     local parent,b,n=WorldMapDetailFrame,bounds(),0
     if parent and b and GetCurrentMapZone()>0 then
+        local map=tonumber(b[5])
+        local live=liveMap(map)
         for id,p in pairs(index) do
-            if not db.hidden[id] and (db.all or db.known[id] or (reported[id] and GetTime()-reported[id]<60)) then
+            local active=p.map==map and (isOpen(id) or (engaged[id] and engaged[id]>GetTime()))
+            if not db.hidden[id] and (active or (not live and (db.all or db.known[id]))) then
                 local x,y=project(p,b)
                 if x then
                     n=n+1
@@ -651,7 +776,7 @@ local function settings()
             r.value=label(538,y+6,"","GameFontNormalSmall")
             button(577,y,24,"+",function() change(5) end)
             r.toggle=button(612,y,57,"",function()
-                if k==6 then db.scout=not db.scout else db.off[k]=not db.off[k] end
+                if k==6 then db.scout=not db.scout if db.scout then db.live=false end else db.off[k]=not db.off[k] end
                 repaint()
             end)
         end
@@ -668,10 +793,11 @@ local function settings()
             local id=site and site.id or next(index)
             if id then announce(id,false,nil,nil,true) else say("Waiting for portal data.") end
         end)
-        label(359,447,"Portal availability","GameFontNormal")
-        label(359,471,"Up to four portals can be open in a zone.","GameFontHighlightSmall")
-        label(359,491,"Green marks a recent report. Saved locations","GameFontHighlightSmall")
-        label(359,508,"remain on the map when a portal closes.","GameFontHighlightSmall")
+        label(359,448,"Server list filter","GameFontNormal")
+        toggles.live=button(609,443,61,"",function() SlashCmdList.DEMONICATLAS("live") end)
+        local serverLine=label(359,475,"","GameFontHighlightSmall")
+        label(359,499,"With a list, show open and engaged pins only.","GameFontHighlightSmall")
+        label(359,518,"Without a list, use your regular map settings.","GameFontHighlightSmall")
         refresh=function()
             local total,personal,community=totals()
             breakdown:SetText(total.." total   /   "..personal.." personal   /   "..community.." community")
@@ -681,6 +807,8 @@ local function settings()
                 r.value:SetText(math.floor(opacity(k)+.5).."%")
                 r.toggle:SetText(enabled(k) and "|cff70ff99On|r" or "Off")
             end
+            local b=bounds()
+            serverLine:SetText(availableLine(b and tonumber(b[5])))
             zoneLine:SetText(zone.summary or "Waiting for zone coordinates")
             distance:SetText(zone.distance or "")
             stats:SetText(total.." discovered   /   "..count(db.hidden).." hidden   /   "..count(index).." possible")
@@ -757,8 +885,12 @@ SlashCmdList.DEMONICATLAS=function(input)
     local cmd,arg=input:lower():match("^%s*(%S*)%s*(.-)%s*$")
     local id=tonumber(arg)
     if cmd=="log" then logCommand(arg) return end
-    if cmd=="mini" or cmd=="scout" then
+    if cmd=="live" then
+        db.live=not db.live
+        say(db.live and "Server list filter enabled where available." or "Server list filter disabled.")
+    elseif cmd=="mini" or cmd=="scout" then
         db[cmd]=not db[cmd]
+        if cmd=="scout" and db.scout and db.live then db.live=false say("Server list filter disabled for scouting.") end
         say((cmd=="mini" and "Minimap portals" or "Possible minimap sites")..(db[cmd] and " enabled." or " disabled."))
     elseif cmd=="button" then
         db.angle=2.48
@@ -766,7 +898,8 @@ SlashCmdList.DEMONICATLAS=function(input)
     elseif cmd=="" or cmd=="settings" then settings() return
     elseif cmd=="all" then
         db.all=not db.all
-        say(db.all and "All definitions shown." or "Discoveries and recent open reports.")
+        if db.all and db.live then db.live=false say("Server list filter disabled for scouting.") end
+        say(db.all and "All definitions shown." or "Possible sites hidden on the world map.")
     elseif cmd=="remove" then hide(id)
     elseif cmd=="restore" and id and db.hidden[id] then
         db.hidden[id]=nil
@@ -799,14 +932,17 @@ SlashCmdList.DEMONICATLAS=function(input)
         say(count(index).." definitions, "..count(db.known).." discoveries, "..count(db.hidden).." hidden.")
         local connection=not db.sync and "off" or (room()>0 and "connected" or "waiting")
         say("Sync "..connection..", "..count(peers).." recent peers, "..received.." received.")
+        if not next(snapshots) then say("No server list yet. Using regular map settings.") end
+        for map in pairs(snapshots) do say(availableLine(map)) end
         if cmd=="diag" then
+            say(fragments.." fragments, "..assembled.." assembled, "..dropped.." discarded.")
             local b,n=bounds(),0
             for _,p in pairs(index) do if project(p,b) then n=n+1 end end
             say("Map "..tostring(GetMapInfo())..", bounds "..type(b)..", "..n.." definitions in bounds.")
             say(packets.." server packets, "..unknown.." unresolved IDs.")
         end
     else
-        say("/da mini, scout, button, stats, status, diag, all, add ID, remove ID, restore ID, sync, request, log, debug, notify, reindex")
+        say("/da live, mini, scout, button, stats, status, diag, all, add ID, remove ID, restore ID, sync, request, log, debug, notify, reindex")
     end
     updateMini()
     if panel and panel:IsShown() then refresh() end
@@ -825,6 +961,7 @@ f:SetScript("OnEvent",function(_,event,...)
         db.off=db.off or {}
         db.uses=db.uses or 0
         db.angle=db.angle or 2.48
+        if db.live==nil then db.live=true end
         if db.mini==nil then db.mini=true end
         if db.scout==nil then db.scout=false end
         db.size=db.size or 18
@@ -837,7 +974,7 @@ f:SetScript("OnEvent",function(_,event,...)
         build()
         setupLauncher()
         joinAt=GetTime()+30
-        say("0.4.1 loaded. "..count(index).." definitions. /da for settings")
+        say("0.5.0 loaded. "..count(index).." definitions. /da for settings")
     elseif not db then return
     elseif event=="PLAYER_LOGOUT" then record("logout")
     elseif event=="PLAYER_ENTERING_WORLD" then mapPending=true build() setupLauncher()
@@ -857,6 +994,7 @@ f:SetScript("OnUpdate",function(_,dt)
     clock=clock+dt
     if clock<.75 then return end
     clock=0
+    expireGroups(GetTime())
     if db.capture and db.capture.active and time()>=db.capture.expires then record("timeout") end
     local now=GetTime()
     if not next(index) and now>=retryAt then retryAt=now+10 build() end
