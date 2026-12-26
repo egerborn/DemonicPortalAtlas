@@ -1,4 +1,4 @@
--- Demonic Portal Atlas 0.3.1 / Project Ebonhold 3.3.5a
+-- Demonic Portal Atlas 0.3.2 / Project Ebonhold 3.3.5a
 local f = CreateFrame("Frame")
 local db, index, state, pins, pending, peers = nil, {}, {}, {}, {}, {}
 local channel = "DemonicAtlasEH"
@@ -127,11 +127,20 @@ StaticPopupDialogs["DEMONIC_ATLAS_HIDE"]={
     OnAccept=function(self) hide(self.data) end,
     timeout=0,whileDead=true,hideOnEscape=true
 }
+-- Only the settings launcher is a minimap button. Portal hit areas live
+-- inside a mouse-transparent layer that follows the minimap's own scale.
+local miniLayer
 local function pin(parent)
-    local w=CreateFrame("Button",nil,parent)
+    local mini=parent==miniLayer
+    local w=CreateFrame(mini and "Frame" or "Button",nil,parent)
     w:SetSize(20,20)
-    w:SetFrameLevel(parent:GetFrameLevel()+22)
-    w:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    w:SetFrameLevel(parent:GetFrameLevel()+(mini and 1 or 22))
+    if mini then
+        w:EnableMouse(true)
+        w:Hide()
+    else
+        w:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    end
     w.icon=w:CreateTexture(nil,"ARTWORK")
     w.icon:SetAllPoints(w)
     w.icon:SetTexture(portalTexture)
@@ -146,7 +155,8 @@ local function pin(parent)
         GameTooltip:Show()
     end)
     w:SetScript("OnLeave",function() GameTooltip:Hide() end)
-    w:SetScript("OnClick",function(self,button)
+    w:SetScript(mini and "OnMouseUp" or "OnClick",function(self,button)
+        if button~="LeftButton" and button~="RightButton" then return end
         if button=="RightButton" then
             local dlg=StaticPopup_Show("DEMONIC_ATLAS_HIDE",tostring(self.id))
             if dlg then dlg.data=self.id end
@@ -165,7 +175,7 @@ local function moveMini(px,py)
     if activeMini==0 then return end
     if not px then px,py=GetPlayerMapPosition("player") end
     if not px or not py or (px==0 and py==0) or zone.bounds~=bounds() then
-        for i=1,activeMini do miniPins[i]:Hide() miniPins[i].visible=false end
+        for i=1,activeMini do miniPins[i]:Hide() end
         activeMini=0
         elapsedMini=.15
         return
@@ -181,16 +191,22 @@ local function moveMini(px,py)
         local d2=east*east+north*north
         if d2<=zone.range2 then
             m.yards=math.floor(math.sqrt(d2)+.5)
-            m:SetPoint("CENTER",Minimap,"CENTER",(east*c+north*s)*zone.sx,(north*c-east*s)*zone.sy)
-            if not m.visible then m:Show() m.visible=true end
-        elseif m.visible then
+            m:ClearAllPoints()
+            m:SetPoint("CENTER",miniLayer,"CENTER",(east*c+north*s)*zone.sx,(north*c-east*s)*zone.sy)
+            if not m:IsShown() then m:Show() end
+        elseif m:IsShown() then
             m:Hide()
-            m.visible=false
         end
     end
 end
 local function updateMini()
     if not Minimap then return end
+    if not miniLayer then
+        miniLayer=CreateFrame("Frame",nil,Minimap)
+        miniLayer:SetAllPoints(Minimap)
+        miniLayer:SetFrameLevel(Minimap:GetFrameLevel()+20)
+        miniLayer:EnableMouse(false)
+    end
     local n=0
     if mapPending and not WorldMapFrame:IsShown() and SetMapToCurrentZone then
         SetMapToCurrentZone()
@@ -215,7 +231,7 @@ local function updateMini()
         local span=scale[Minimap:GetZoom()+1] or scale[1]
         local w,h=Minimap:GetWidth(),Minimap:GetHeight()
         local size=math.min(18,db.size)
-        local range=span*math.max(0,.5-(size/2+1)/math.max(1,math.min(w,h)))
+        local range=span*math.max(0,.5-(size*.707107+1)/math.max(1,math.min(w,h)))
         zone.rotate=GetCVar("rotateMinimap")=="1"
         zone.width,zone.height=width,height
         if zone.sx~=w/span or zone.sy~=h/span or zone.range2~=range*range then zone.px=nil end
@@ -233,7 +249,7 @@ local function updateMini()
                 end
                 if db.mini and d2<=range*range then
                     n=n+1
-                    local m=miniPins[n] or pin(Minimap)
+                    local m=miniPins[n] or pin(miniLayer)
                     miniPins[n]=m
                     if m.site~=site or n>activeMini then zone.px=nil end
                     m.id,m.xy,m.site=id,site.xy,site
@@ -251,7 +267,6 @@ local function updateMini()
     end
     for i=n+1,activeMini do
         miniPins[i]:Hide()
-        miniPins[i].visible=false
     end
     activeMini=n
     moveMini(px,py)
@@ -591,7 +606,7 @@ f:SetScript("OnEvent",function(_,event,...)
         build()
         setupLauncher()
         joinAt=GetTime()+30
-        say("0.3.1 loaded. "..count(index).." definitions. /da for settings")
+        say("0.3.2 loaded. "..count(index).." definitions. /da for settings")
     elseif not db then return
     elseif event=="PLAYER_ENTERING_WORLD" then mapPending=true build() setupLauncher()
     elseif event=="ZONE_CHANGED_NEW_AREA" then mapPending=true
