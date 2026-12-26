@@ -1,4 +1,4 @@
--- Demonic Portal Atlas 0.3.2 / Project Ebonhold 3.3.5a
+-- Demonic Portal Atlas 0.4.0 / Project Ebonhold 3.3.5a
 local f = CreateFrame("Frame")
 local db, index, state, pins, pending, peers = nil, {}, {}, {}, {}, {}
 local channel = "DemonicAtlasEH"
@@ -30,14 +30,19 @@ local function build()
     end
     if next(found) then index=found end
 end
-local function learn(id,mine)
+local announce
+local reported,usedAt={},{}
+local function learn(id,mine,manual)
     if not id or not index[id] or db.hidden[id] then return false end
     local old=db.known[id]
     if mine then
         db.known[id]="personal"
         if old~="personal" then
             if db.sync then pending[id]=true end
-            if db.notify then say("Discovered portal #"..id) end
+            if db.notify then
+                say("Discovered portal #"..id)
+                if not manual then announce(id,false) end
+            end
         end
     elseif not old then
         db.known[id]="community"
@@ -58,24 +63,35 @@ local function server(prefix,payload,kind,sender)
     if op=="1296" or op=="1297" then
         local id=tonumber(body)
         if not valid(id) then unknown=unknown+1 return end
+        local now=GetTime()
+        if op=="1297" then
+            if not usedAt[id] or now-usedAt[id]>5 then db.uses=db.uses+1 end
+            usedAt[id]=now
+            reported[id]=nil
+        else
+            reported[id]=now
+        end
         state[id]=op=="1296" and "seen" or "used"
         learn(id,true)
         return
     end
     if op=="1294" then
-        for id in pairs(state) do if valid(id) then state[id]=nil end end
+        for id in pairs(state) do if valid(id) then state[id],reported[id]=nil,nil end end
         local list=body:match("^open|(.*)$")
         if list then
             for s in list:gmatch("%d+") do
                 local id=tonumber(s)
-                if valid(id) then state[id]="open" end
+                if valid(id) then state[id],reported[id]="open",GetTime() end
             end
             return
         end
     end
     for s,secs in body:gmatch("(%d+):(%d+)") do
         local id,n=tonumber(s),tonumber(secs)
-        if valid(id) then state[id]=n>0 and GetTime()+n or "open" end
+        if valid(id) then
+            state[id]=n>0 and GetTime()+n or "open"
+            reported[id]=n==0 and GetTime() or nil
+        end
     end
 end
 local portalTexture="Interface\\AddOns\\DemonicAtlas\\Portal"
@@ -88,17 +104,26 @@ local styles={
     {"Community",.17,.85,1,.88},
     {"Possible",.88,.9,1,1},
 }
-local function paint(icon,k)
-    local s=styles[k]
-    icon:SetVertexColor(s[2],s[3],s[4])
-    icon:SetAlpha((k==6 and db.faint or db.opacity*s[5])/100)
+local revision=0
+local function opacity(k)
+    return db.alpha[k] or (k==6 and db.faint or db.opacity*styles[k][5])
 end
-local function status(id)
+local function enabled(k)
+    if k==6 then return db.scout end
+    return not db.off[k]
+end
+local function paint(icon,k)
+    local s=db.colors[k] or styles[k]
+    icon:SetVertexColor(s[2],s[3],s[4])
+    icon:SetAlpha(opacity(k)/100)
+end
+local function status(id,compact)
     local s=state[id]
     if type(s)=="number" and s>GetTime() then
+        if compact then return 2 end
         return 2,"Reported cooldown: "..math.ceil(s-GetTime()).."s"
     end
-    if s=="seen" or s=="open" then return 1,"Last reported available" end
+    if reported[id] and GetTime()-reported[id]<60 then return 1,"Reported open within 60s" end
     if s=="used" then return 3,"Previously used" end
     if db.known[id]=="personal" then return 4,"Personally discovered" end
     if db.known[id] then return 5,"Community report" end
@@ -115,6 +140,59 @@ local function project(p,b)
     if not l or not r or not t or not u or l==r or t==u then return end
     local x,y=(p.y-l)/(r-l),(p.x-t)/(u-t)
     if x>=0 and x<=1 and y>=0 and y<=1 then return x,y end
+end
+local toast
+announce=function(id,community,sender,n,preview)
+    if not UIParent or not GetZoneText then return end
+    if not toast then
+        local t=CreateFrame("Frame",nil,UIParent)
+        toast=t
+        t:SetSize(356,62)
+        t:SetPoint("TOP",UIParent,"TOP",0,-145)
+        t:SetFrameStrata("TOOLTIP")
+        t:EnableMouse(false)
+        t:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=13,insets={left=3,right=3,top=3,bottom=3}})
+        t:SetBackdropColor(.02,.035,.055,.94)
+        t.icon=t:CreateTexture(nil,"ARTWORK")
+        t.icon:SetPoint("LEFT",12,0)
+        t.icon:SetSize(36,36)
+        t.icon:SetTexture(portalTexture)
+        t.title=t:CreateFontString(nil,"OVERLAY","GameFontNormal")
+        t.title:SetPoint("TOPLEFT",57,-14)
+        t.detail=t:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        t.detail:SetPoint("TOPLEFT",57,-34)
+        t:SetScript("OnUpdate",function(self,dt)
+            self.age=self.age+dt
+            if self.age>=3.6 or not db.notify then self:Hide() return end
+            self:SetAlpha(math.min(1,self.age*6,(3.6-self.age)*2))
+        end)
+    end
+    local p=index[id]
+    local x,y=project(p,bounds())
+    local detail="Portal #"..id
+    if x and not WorldMapFrame:IsShown() and GetCurrentMapZone()>0 then
+        detail=string.format("%s   %.2f, %.2f",GetZoneText(),x*100,y*100)
+    end
+    if community then
+        if toast:IsShown() and type(toast.age)=="number" and toast.age<3.6 and toast.personal then return end
+        toast.title:SetText("Atlas update from "..sender)
+        if n>1 then detail=n.." new locations received" end
+    else
+        toast.title:SetText(preview and "Preview   /   Portal discovered" or "Portal discovered   #"..id)
+    end
+    toast.personal=not community
+    toast.detail:SetText(detail)
+    paint(toast.icon,community and 5 or 4)
+    toast.age=0
+    toast:SetAlpha(0)
+    toast:Show()
+end
+local function totals()
+    local personal,community=0,0
+    for _,source in pairs(db.known) do
+        if source=="personal" then personal=personal+1 else community=community+1 end
+    end
+    return personal+community,personal,community
 end
 local function hide(id)
     if not id or not index[id] then say("Unknown ID.") return end
@@ -149,7 +227,7 @@ local function pin(parent)
         GameTooltip:SetText("Demonic Portal #"..self.id)
         GameTooltip:AddLine(self.xy..(self.yards and ("   "..self.yards.." yd") or ""),1,1,1)
         local k,desc=status(self.id)
-        local color=styles[k]
+        local color=db.colors[k] or styles[k]
         GameTooltip:AddLine(desc,color[2],color[3],color[4])
         GameTooltip:AddLine("Right-click to hide",1,.82,0)
         GameTooltip:Show()
@@ -236,12 +314,13 @@ local function updateMini()
         zone.width,zone.height=width,height
         if zone.sx~=w/span or zone.sy~=h/span or zone.range2~=range*range then zone.px=nil end
         zone.sx,zone.sy,zone.range2=w/span,h/span,range*range
-        local best,nearest,known=nil,nil,0
+        local best,nearest,recent=nil,nil,0
         for _,site in ipairs(zone.sites) do
             local id=site.id
             local found=db.known[id]
-            if found then known=known+1 end
-            if not db.hidden[id] and (found or db.scout) then
+            local style=status(id,true)
+            if style==1 then recent=recent+1 end
+            if not db.hidden[id] and (found or db.scout or style==1) and enabled(style) then
                 local east,north=(site.x-px)*width,(py-site.y)*height
                 local d2=east*east+north*north
                 if found and (not best or d2<best) then
@@ -254,15 +333,15 @@ local function updateMini()
                     if m.site~=site or n>activeMini then zone.px=nil end
                     m.id,m.xy,m.site=id,site.xy,site
                     if m.size~=size then m:SetSize(size,size) m.size=size end
-                    local style=status(id)
-                    if m.style~=style or m.opacity~=db.opacity or m.faint~=db.faint then
+                    if m.revision~=revision or m.style~=style or m.opacity~=db.opacity or m.faint~=db.faint then
                         paint(m.icon,style)
+                        m.revision=revision
                         m.style,m.opacity,m.faint=style,db.opacity,db.faint
                     end
                 end
             end
         end
-        zone.summary=string.format("Zone  %d / %d discovered",known,#zone.sites)
+        zone.summary=recent>0 and ("Open reports in map area (60s)  "..recent) or "No recent open reports in map area"
         zone.distance=nearest and string.format("Nearest known  #%d   %d yd   (%s)",nearest.id,math.sqrt(best)+.5,nearest.xy) or "No visible discoveries in this zone"
     end
     for i=n+1,activeMini do
@@ -276,7 +355,7 @@ local function draw()
     local parent,b,n=WorldMapDetailFrame,bounds(),0
     if parent and b and GetCurrentMapZone()>0 then
         for id,p in pairs(index) do
-            if not db.hidden[id] and (db.all or db.known[id]) then
+            if not db.hidden[id] and (db.all or db.known[id] or (reported[id] and GetTime()-reported[id]<60)) then
                 local x,y=project(p,b)
                 if x then
                     n=n+1
@@ -321,17 +400,20 @@ local function receive(text,sender,_,_,_,_,_,id,name)
             sendAt=math.max(sendAt,now+1+math.random()*4)
         end
     elseif s~="H" then
-        local n=0
+        local n,first=0,nil
         for word in s:gmatch("%d+") do
             local key=tonumber(word)
             if index[key] then
                 pending[key]=nil
-                if learn(key,false) then n=n+1 end
+                if learn(key,false) then n=n+1 first=first or key end
             end
         end
         if n>0 then
             received=received+n
-            if db.notify then say(n.." new portal site(s) from "..sender) end
+            if db.notify then
+                say(n.." new portal site(s) from "..sender)
+                announce(first,true,sender,n)
+            end
         end
     end
 end
@@ -383,9 +465,12 @@ local function settings()
     else
         local p=CreateFrame("Frame","DemonicAtlasSettings",UIParent)
         panel=p
-        p:SetSize(356,558)
+        p:SetSize(692,558)
+        if UIParent.GetWidth and UIParent:GetWidth() and UIParent:GetHeight() then
+            p:SetScale(math.min(1,UIParent:GetWidth()/710,UIParent:GetHeight()/580))
+        end
         p:SetPoint("CENTER",UIParent,"CENTER",0,0)
-        p:SetFrameStrata("FULLSCREEN_DIALOG")
+        p:SetFrameStrata("DIALOG")
         p:SetClampedToScreen(true)
         p:SetMovable(true)
         p:EnableMouse(true)
@@ -450,6 +535,8 @@ local function settings()
         end)
         button(181,370,150,"Reset appearance",function()
             db.size,db.opacity,db.faint=18,100,45
+            db.colors,db.alpha={},{}
+            revision=revision+1
             refresh()
             draw()
         end)
@@ -459,10 +546,90 @@ local function settings()
         local distance=label(22,486,"","GameFontHighlightSmall")
         label(22,510,"Right-click a map pin to hide it.","GameFontHighlightSmall")
         label(22,528,"Restore a hidden pin with /da restore ID.","GameFontHighlightSmall")
+        label(359,22,"Portal statistics","GameFontNormalLarge")
+        local breakdown=label(359,50,"","GameFontHighlightSmall")
+        local usage=label(359,70,"","GameFontHighlightSmall")
+        label(359,97,"Marker appearance","GameFontNormal")
+        label(359,120,"Category","GameFontHighlightSmall")
+        label(464,120,"Color","GameFontHighlightSmall")
+        label(531,120,"Opacity","GameFontHighlightSmall")
+        label(615,120,"Minimap","GameFontHighlightSmall")
+        local rows={}
+        local function repaint()
+            revision=revision+1
+            updateMini()
+            draw()
+            refresh()
+        end
+        local function choose(k)
+            local picker=ColorPickerFrame
+            if picker:IsShown() then return end
+            local old=db.colors[k]
+            local color=old or styles[k]
+            picker.hasOpacity=false
+            picker.opacityFunc=nil
+            picker.func=nil
+            picker.cancelFunc=nil
+            picker:SetColorRGB(color[2],color[3],color[4])
+            picker.func=function()
+                local r,g,b=picker:GetColorRGB()
+                db.colors[k]={styles[k][1],r,g,b}
+                repaint()
+            end
+            picker.cancelFunc=function() db.colors[k]=old repaint() end
+            picker:Show()
+        end
+        local function row(k)
+            local y=139+(k-1)*34
+            local r={}
+            rows[k]=r
+            r.icon=p:CreateTexture(nil,"ARTWORK")
+            r.icon:SetTexture(portalTexture)
+            r.icon:SetSize(21,21)
+            r.icon:SetPoint("TOPLEFT",p,"TOPLEFT",355,-y)
+            label(379,y+5,styles[k][1],"GameFontHighlightSmall")
+            button(456,y,46,"Edit",function() choose(k) end)
+            local function change(delta)
+                db.alpha[k]=math.max(10,math.min(100,math.floor(opacity(k)+.5)+delta))
+                repaint()
+            end
+            button(508,y,24,"-",function() change(-5) end)
+            r.value=label(538,y+6,"","GameFontNormalSmall")
+            button(577,y,24,"+",function() change(5) end)
+            r.toggle=button(612,y,57,"",function()
+                if k==6 then db.scout=not db.scout else db.off[k]=not db.off[k] end
+                repaint()
+            end)
+        end
+        for k=1,6 do row(k) end
+        label(359,353,"Minimap switches only affect nearby pins.","GameFontHighlightSmall")
+        label(359,372,"A category opacity overrides the group setting.","GameFontHighlightSmall")
+        button(356,399,147,"Reset categories",function()
+            db.colors,db.alpha,db.off,db.scout={},{},{},false
+            repaint()
+        end)
+        button(515,399,155,"Preview alert",function()
+            if not db.notify then say("Enable discovery messages to preview.") return end
+            local site=zone.sites and zone.sites[1]
+            local id=site and site.id or next(index)
+            if id then announce(id,false,nil,nil,true) else say("Waiting for portal data.") end
+        end)
+        label(359,447,"Portal availability","GameFontNormal")
+        label(359,471,"Up to four portals can be open in a zone.","GameFontHighlightSmall")
+        label(359,491,"Green marks a recent report. Saved locations","GameFontHighlightSmall")
+        label(359,508,"remain on the map when a portal closes.","GameFontHighlightSmall")
         refresh=function()
+            local total,personal,community=totals()
+            breakdown:SetText(total.." total   /   "..personal.." personal   /   "..community.." community")
+            usage:SetText("Use reports since v0.4   "..db.uses)
+            for k,r in ipairs(rows) do
+                paint(r.icon,k)
+                r.value:SetText(math.floor(opacity(k)+.5).."%")
+                r.toggle:SetText(enabled(k) and "|cff70ff99On|r" or "Off")
+            end
             zoneLine:SetText(zone.summary or "Waiting for zone coordinates")
             distance:SetText(zone.distance or "")
-            stats:SetText(count(db.known).." discovered   /   "..count(db.hidden).." hidden   /   "..count(index).." possible")
+            stats:SetText(total.." discovered   /   "..count(db.hidden).." hidden   /   "..count(index).." possible")
             for k,icon in ipairs(samples) do
                 icon:SetSize(db.size,db.size)
                 paint(icon,k)
@@ -544,14 +711,14 @@ SlashCmdList.DEMONICATLAS=function(input)
     elseif cmd=="" or cmd=="settings" then settings() return
     elseif cmd=="all" then
         db.all=not db.all
-        say(db.all and "All definitions shown." or "Discovered sites only.")
+        say(db.all and "All definitions shown." or "Discoveries and recent open reports.")
     elseif cmd=="remove" then hide(id)
     elseif cmd=="restore" and id and db.hidden[id] then
         db.hidden[id]=nil
         say("Restored #"..id)
     elseif cmd=="add" and id and index[id] then
         db.hidden[id]=nil
-        learn(id,true)
+        learn(id,true,true)
     elseif cmd=="sync" then
         db.sync=not db.sync
         if not db.sync then
@@ -569,6 +736,10 @@ SlashCmdList.DEMONICATLAS=function(input)
         db.debug=not db.debug
         say("Debug: "..tostring(db.debug))
     elseif cmd=="reindex" then build() say(count(index).." definitions.")
+    elseif cmd=="stats" then
+        local total,personal,community=totals()
+        say(total.." locations, "..personal.." personal, "..community.." community, "..db.uses.." use reports.")
+        say(zone.summary or "Waiting for map position.")
     elseif cmd=="status" or cmd=="diag" then
         say(count(index).." definitions, "..count(db.known).." discoveries, "..count(db.hidden).." hidden.")
         local connection=not db.sync and "off" or (room()>0 and "connected" or "waiting")
@@ -580,7 +751,7 @@ SlashCmdList.DEMONICATLAS=function(input)
             say(packets.." server packets, "..unknown.." unresolved IDs.")
         end
     else
-        say("/da mini, scout, button, status, diag, all, add ID, remove ID, restore ID, sync, request, debug, notify, reindex")
+        say("/da mini, scout, button, stats, status, diag, all, add ID, remove ID, restore ID, sync, request, debug, notify, reindex")
     end
     updateMini()
     if panel and panel:IsShown() then refresh() end
@@ -593,6 +764,10 @@ f:SetScript("OnEvent",function(_,event,...)
     if event=="PLAYER_LOGIN" then
         DemonicAtlasDB=DemonicAtlasDB or {}
         db=DemonicAtlasDB
+        db.colors=db.colors or {}
+        db.alpha=db.alpha or {}
+        db.off=db.off or {}
+        db.uses=db.uses or 0
         db.angle=db.angle or 2.48
         if db.mini==nil then db.mini=true end
         if db.scout==nil then db.scout=false end
@@ -606,7 +781,7 @@ f:SetScript("OnEvent",function(_,event,...)
         build()
         setupLauncher()
         joinAt=GetTime()+30
-        say("0.3.2 loaded. "..count(index).." definitions. /da for settings")
+        say("0.4.0 loaded. "..count(index).." definitions. /da for settings")
     elseif not db then return
     elseif event=="PLAYER_ENTERING_WORLD" then mapPending=true build() setupLauncher()
     elseif event=="ZONE_CHANGED_NEW_AREA" then mapPending=true
