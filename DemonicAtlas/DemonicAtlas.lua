@@ -1,4 +1,4 @@
--- Demonic Portal Atlas 0.4.0 / Project Ebonhold 3.3.5a
+-- Demonic Portal Atlas 0.4.1 / Project Ebonhold 3.3.5a
 local f = CreateFrame("Frame")
 local db, index, state, pins, pending, peers = nil, {}, {}, {}, {}, {}
 local channel = "DemonicAtlasEH"
@@ -49,8 +49,62 @@ local function learn(id,mine,manual)
     end
     return not old
 end
+-- Local diagnostics only. Preserve the original portal payload before decoding.
+local logNames={["1294"]="list",["1295"]="state",["1296"]="seen",["1297"]="used"}
+local function record(event,raw)
+    local log=db.capture
+    if not log or not log.active then return end
+    local stamp=time()
+    if stamp>=log.expires then event,raw="timeout",nil end
+    local entry={event=event,at=stamp,ms=math.floor((GetTime()-log.tick)*1000+.5),raw=raw}
+    entry.zone=GetZoneText and GetZoneText() or nil
+    entry.map=GetMapInfo()
+    if raw then
+        local opcode,map,body=raw:match("^(129[4567])\t?(%d+)|(.*)$")
+        entry.op=tonumber(opcode)
+        entry.serverMap=tonumber(map)
+        if opcode=="1296" or opcode=="1297" then
+            entry.id=tonumber(body)
+            if opcode=="1297" then log.lastUse=entry.id end
+        end
+        log.messages=log.messages+1
+    end
+    local rows=log.rows
+    rows[#rows+1]=entry
+    if event=="stop" or event=="logout" or event=="timeout" or #rows>=2000 then
+        log.active=false
+        log.reason=#rows>=2000 and "limit" or event
+        if event~="logout" then say("Portal capture stopped ("..log.reason.."). /reload to save.") end
+    end
+end
+local function logCommand(arg)
+    local log=db.capture
+    if arg=="start" then
+        if log and log.active then say("Already logging. /da log mark to mark a completion.") return end
+        local now=time()
+        db.capture={active=true,started=now,expires=now+1800,tick=GetTime(),messages=0,rows={}}
+        record("start")
+        say("Logging portal messages for up to 30 minutes. /da log mark after completion. /reload to finish.")
+    elseif arg=="clear" then
+        db.capture=nil
+        say("Portal capture cleared.")
+    elseif arg=="mark" or arg=="stop" then
+        if not log or not log.active then say("No active capture. /da log start") return end
+        record(arg)
+        if arg=="mark" and log.active then say("Completion marked. Keep logging for follow-up reports.") end
+    elseif log then
+        say("Capture "..(log.active and "running" or "stopped")..", "..log.messages.." portal messages. Last use ID: "..tostring(log.lastUse or "none"))
+        say("/da log start, mark, stop or clear. Starting again replaces a stopped capture.")
+    else
+        say("No capture. /da log start")
+    end
+end
 local function server(prefix,payload,kind,sender)
     if prefix~="AAM0x9" or kind~="WHISPER" or sender~=UnitName("player") then return end
+    if db.capture and db.capture.active and type(payload)=="string" then
+        local name=logNames[payload:sub(1,4)]
+        if name then record(name,payload) end
+    end
     local op,m,body=payload:match("^(129[4567])\t?(%d+)|(.+)$")
     if not op then return end
     packets=packets+1
@@ -702,6 +756,7 @@ SlashCmdList.DEMONICATLAS=function(input)
     if not db then return end
     local cmd,arg=input:lower():match("^%s*(%S*)%s*(.-)%s*$")
     local id=tonumber(arg)
+    if cmd=="log" then logCommand(arg) return end
     if cmd=="mini" or cmd=="scout" then
         db[cmd]=not db[cmd]
         say((cmd=="mini" and "Minimap portals" or "Possible minimap sites")..(db[cmd] and " enabled." or " disabled."))
@@ -751,19 +806,20 @@ SlashCmdList.DEMONICATLAS=function(input)
             say(packets.." server packets, "..unknown.." unresolved IDs.")
         end
     else
-        say("/da mini, scout, button, stats, status, diag, all, add ID, remove ID, restore ID, sync, request, debug, notify, reindex")
+        say("/da mini, scout, button, stats, status, diag, all, add ID, remove ID, restore ID, sync, request, log, debug, notify, reindex")
     end
     updateMini()
     if panel and panel:IsShown() then refresh() end
     draw()
 end
-for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","CHAT_MSG_ADDON","CHAT_MSG_CHANNEL"}) do
+for _,event in ipairs({"PLAYER_LOGIN","PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","CHAT_MSG_ADDON","CHAT_MSG_CHANNEL"}) do
     f:RegisterEvent(event)
 end
 f:SetScript("OnEvent",function(_,event,...)
     if event=="PLAYER_LOGIN" then
         DemonicAtlasDB=DemonicAtlasDB or {}
         db=DemonicAtlasDB
+        if db.capture and db.capture.active then db.capture.active=false db.capture.reason="reload" end
         db.colors=db.colors or {}
         db.alpha=db.alpha or {}
         db.off=db.off or {}
@@ -781,8 +837,9 @@ f:SetScript("OnEvent",function(_,event,...)
         build()
         setupLauncher()
         joinAt=GetTime()+30
-        say("0.4.0 loaded. "..count(index).." definitions. /da for settings")
+        say("0.4.1 loaded. "..count(index).." definitions. /da for settings")
     elseif not db then return
+    elseif event=="PLAYER_LOGOUT" then record("logout")
     elseif event=="PLAYER_ENTERING_WORLD" then mapPending=true build() setupLauncher()
     elseif event=="ZONE_CHANGED_NEW_AREA" then mapPending=true
     elseif event=="CHAT_MSG_ADDON" then server(...)
@@ -800,6 +857,7 @@ f:SetScript("OnUpdate",function(_,dt)
     clock=clock+dt
     if clock<.75 then return end
     clock=0
+    if db.capture and db.capture.active and time()>=db.capture.expires then record("timeout") end
     local now=GetTime()
     if not next(index) and now>=retryAt then retryAt=now+10 build() end
     for name,t in pairs(peers) do if now-t>130 then peers[name]=nil end end
