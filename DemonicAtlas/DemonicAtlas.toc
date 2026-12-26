@@ -1,6 +1,6 @@
 ## Interface: 30300
 ## Title: Demonic Portal Atlas
-## Version: 0.3.1
+## Version: 0.3.2
 ## Notes: Persistent Demonic Portal markers and in-game sync for Ebonhold. /da
 ## SavedVariables: DemonicAtlasDB
 DemonicAtlas.lua
