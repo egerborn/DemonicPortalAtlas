@@ -2,9 +2,9 @@
 
 <div align="center">
 
-**Project Ebonhold · World of Warcraft 3.3.5a · v1.0.0**
+**Project Ebonhold · World of Warcraft 3.3.5a · v1.0.1**
 
-**[Download DemonicAtlas-1.0.0.zip](https://github.com/egerborn/DemonicPortalAtlas/releases/download/v1.0.0/DemonicAtlas-1.0.0.zip)** · [Release notes](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v1.0.0) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
+**[Download DemonicAtlas-1.0.1.zip](https://github.com/egerborn/DemonicPortalAtlas/releases/download/v1.0.1/DemonicAtlas-1.0.1.zip)** · [Release notes](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v1.0.1) · [Report a problem](https://github.com/egerborn/DemonicPortalAtlas/issues/new)
 
 </div>
 
@@ -19,7 +19,7 @@ Find open Demonic Portals before you start flying. Atlas reads the current conti
 ## Start here
 
 1. Extract the **DemonicAtlas** folder from the download into `Interface\AddOns`. Check that `Interface\AddOns\DemonicAtlas\DemonicAtlas.toc` exists.
-2. Restart WoW for a new installation. Upgrading from 0.6.0? Replace the addon files and type `/reload`. Your saved sites and marker preferences carry over.
+2. Restart WoW. If you're upgrading, replace the existing addon folder first. Your saved sites and marker preferences carry over.
 3. Click the **green portal on the minimap rim** or type **`/da`**. Check **Overview** for the latest list, then open a zone map and look for green portals.
 
 > [!TIP]
@@ -46,7 +46,7 @@ Hover over a pin for its coordinates and ID. Left-click to print them in chat. R
 |:---:|:---:|:---:|
 | [![Portal counts and refresh controls](docs/overview.png)](docs/overview.png) | [![Marker colors and opacity](docs/markers.png)](docs/markers.png) | [![Zone notifications and sound settings](docs/alerts.png)](docs/alerts.png) |
 
-*Select a screenshot to enlarge it. These panels show the 0.6.0 preview. The controls are unchanged in 1.0.0.*
+*Select a screenshot to enlarge it. These panels show the 0.6.0 preview. The Alerts tab now also includes update notices and a GitHub releases button.*
 
 | Tab | Controls |
 | --- | --- |
@@ -62,11 +62,18 @@ The first full list establishes a baseline. Later updates can trigger a fading a
 
 Atlas applies incoming changes as they arrive and requests another list after **60 seconds** by default. Choose an interval from 30 to 300 seconds. **Refresh now** checks manually, with a minimum 30-second gap between requests. A missed response leaves the last list visible and slows retries.
 
-Counts reflect the last server information, including sites you have hidden. The zone count uses map bounds and available area information. Adjacent zones can overlap. An expired encounter timer does not guarantee a respawn.
+Counts reflect the last server information, including sites you have hidden. Atlas matches the zone ID to portal locations before counting openings and sending zone alerts. Border pins stay visible. If Atlas cannot confirm a match, it uses map bounds, which can include neighboring zones. An expired encounter timer does not guarantee a respawn.
 
-## First stable release
+## Update notices
 
-Version 1.0.0 packages the tested 0.6.0 build with the same controls and saved data format. [Read the changelog](CHANGELOG.md) for upgrade notes and known limitations.
+Type `/da version` to see your build, check the notification status and copy the [GitHub release link](https://github.com/egerborn/DemonicPortalAtlas/releases/latest). In-game notices rely on versions reported by other players, so a new release may appear on GitHub first.
+
+- With **EbonAPI**, Atlas registers for its update window.
+- Without a compatible EbonAPI, Atlas sends its version to guild and group members through addon messages. A chat notice appears when two different players report the same newer version.
+- To opt out, turn off **Alerts → Addon update notices** and reload the UI. Portal tracking still works.
+- For a direct GitHub check, open **Check-for-updates.html** from the addon folder in a browser. It checks the latest public release when opened and never installs files.
+
+[Read the changelog](CHANGELOG.md) for fixes and upgrade notes.
 
 <details>
 <summary><strong>Commands and troubleshooting</strong></summary>
@@ -82,6 +89,8 @@ Version 1.0.0 packages the tested 0.6.0 build with the same controls and saved d
 | `/da add ID` · `/da remove ID` · `/da restore ID` | Save, hide or restore a location |
 | `/da button` | Reset minimap button position |
 | `/da stats` · `/da status` | Show saved locations and use reports or server list details |
+| `/da zone` | Show the client zone ID, selected portal key and local count |
+| `/da version` · `/da updates` | Show version details and the release link or toggle update notices |
 | `/da diag` · `/da debug` · `/da reindex` | Inspect messages, toggle debug output or rebuild the index |
 
 If a pin looks wrong, run `/da refresh`, then `/da diag`. Include the zone, coordinates and list age in an [issue](https://github.com/egerborn/DemonicPortalAtlas/issues/new). Crop unrelated chat from screenshots.

@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.1](https://github.com/egerborn/DemonicPortalAtlas/releases/tag/v1.0.1) · Zone counts and update notices
+
+- Corrected zone counts and alerts where adjacent maps overlap. Verified in Icecrown and Dragonblight. Border pins remain visible, and Atlas falls back to map bounds if it cannot confirm the zone ID.
+- Fixed hexadecimal fragment numbers so large server lists assemble completely, including lists with 10 or more parts.
+- Added EbonAPI update notices and a guild or group fallback. Use `/da updates` to toggle notices and reload the UI to apply the change to EbonAPI.
+- Added `/da zone` for zone diagnostics and `/da version` for the running version, notification status and a copyable release link. The version label now stays accurate after a UI reload.
+- Added an optional browser check in `Check-for-updates.html` for direct comparison with GitHub.
+
+**Upgrading from 1.0.0** · Replace the DemonicAtlas folder and restart WoW. Settings and saved locations carry over. Players on 1.0.0 need to install this update manually to receive future notices.
+
 ## 1.0.0 · First stable release
 
 - Track server-reported Demonic Portals on zone maps and the minimap.

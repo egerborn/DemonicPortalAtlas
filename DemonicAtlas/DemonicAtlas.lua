@@ -1,4 +1,4 @@
--- Demonic Portal Atlas 1.0.0 / Project Ebonhold 3.3.5a
+-- Demonic Portal Atlas 1.0.1 / Project Ebonhold 3.3.5a
 local f = CreateFrame("Frame")
 local db,index,state,pins=nil,{},{},{}
 local clock,retryAt,packets,unknown=0,0,0,0
@@ -7,6 +7,78 @@ local zone,miniPins,elapsedMini={}, {}, 0
 local mapPending=true
 local function say(s)
     DEFAULT_CHAT_FRAME:AddMessage("|cffc993ffDemonic Atlas|r "..s)
+end
+-- The client can retain old TOC metadata across a UI reload.
+local VERSION="1.0.1"
+local releases="https://github.com/egerborn/DemonicPortalAtlas/releases/latest"
+StaticPopupDialogs["DEMONIC_ATLAS_RELEASES"]={
+    text="Demonic Portal Atlas v"..VERSION.."\nCopy the GitHub link with Ctrl+C.",
+    button1=CLOSE or "Close",hasEditBox=true,timeout=0,whileDead=true,hideOnEscape=true,
+    OnShow=function(self)
+        local box=self.editBox or _G[self:GetName().."EditBox"]
+        box:SetMaxLetters(128)
+        box:SetText(releases)
+        box:SetFocus()
+        box:HighlightText()
+    end,
+    EditBoxOnEscapePressed=function(self) self:GetParent():Hide() end,
+}
+local function showReleases()
+    StaticPopup_Show("DEMONIC_ATLAS_RELEASES")
+end
+local prefix="DAtlasVer1"
+local sent,highest={},nil
+local handle
+local function connectUpdates()
+    if not db.updates or type(EbonAPI)~="table" or type(EbonAPI.NewAddon)~="function" then return end
+    local ok,h=pcall(EbonAPI.NewAddon,EbonAPI,"DemonicAtlas",nil,nil,{
+        updates=true,version=VERSION,url=releases,icon="Interface\\AddOns\\DemonicAtlas\\Portal"
+    })
+    if ok and type(h)=="table" and type(h.AvailableUpdate)=="function" then handle=h end
+end
+local function versionStatus()
+    if not db.updates then return "Update notices disabled." end
+    if handle then
+        local ok,v=pcall(handle.AvailableUpdate,handle)
+        if ok and type(v)=="string" then return "EbonAPI reports v"..v.."." end
+        return "EbonAPI connected. No newer version reported."
+    end
+    return highest and ("Players report v"..highest..".") or "Guild and group checks active."
+end
+local reports={}
+local function number(v)
+    if type(v)~="string" or #v>14 then return end
+    local a,b,c=v:match("^(%d+)%.(%d+)%.(%d+)$")
+    if a and #a<=4 and #b<=4 and #c<=4 then return tonumber(a)*100000000+tonumber(b)*10000+tonumber(c) end
+end
+local function member(channel)
+    if channel=="GUILD" then return IsInGuild and IsInGuild() end
+    if channel=="RAID" then return GetNumRaidMembers and GetNumRaidMembers()>0 end
+    if channel=="PARTY" then return GetNumPartyMembers and GetNumPartyMembers()>0 end
+end
+local function broadcast(channel)
+    if handle or not db.updates or not SendAddonMessage or not member(channel) then return end
+    local now=GetTime()
+    if sent[channel] and now-sent[channel]<60 then return end
+    sent[channel]=now
+    SendAddonMessage(prefix,VERSION,channel)
+end
+local function receiveVersion(v,channel,sender)
+    if handle or not db.updates or not sender or sender==UnitName("player") or not member(channel) then return end
+    local theirs,ours=number(v),number(VERSION)
+    if not theirs or not ours then return end
+    if theirs<ours then broadcast(channel) return end
+    if theirs<=ours or (highest and theirs<=number(highest)) then return end
+    if not reports[v] then reports[v]=sender return end
+    if reports[v]==sender then return end
+    highest=v
+    if db.lastVersionNotice==v then return end
+    db.lastVersionNotice=v
+    say("Two players report v"..v..". You have v"..VERSION..". Type /da version for the GitHub release link.")
+end
+local function checkVersions()
+    broadcast("GUILD")
+    broadcast(member("RAID") and "RAID" or "PARTY")
 end
 local function count(t)
     local n=0
@@ -101,14 +173,15 @@ local function expireGroups(now)
 end
 local function unpackPortal(raw)
     serial=serial+1
-    local op,key,i,n,data=raw:match("^(129[45])\t@(%x+)\t(%d+)/(%d+)\t(.*)$")
+    local op,key,i,n,data=raw:match("^(129[45])\t@(%x+)\t(%x+)/(%x+)\t(.*)$")
     if not op then return raw,serial end
     fragments=fragments+1
-    i,n=tonumber(i),tonumber(n)
+    -- Ebonhold encodes both counters in hex, even when they contain only digits.
+    i,n=tonumber(i,16),tonumber(n,16)
     if n<1 or n>256 or i<1 or i>n or #data>255 then dropped=dropped+1 return end
     local now=GetTime()
     expireGroups(now)
-    key=op..":"..key
+    key=op..":"..key:upper()
     local g=groups[key]
     if not g then
         if count(groups)>=64 then dropped=dropped+1 return end
@@ -388,13 +461,31 @@ end
 -- Only compare consecutive lists for the player's current zone.
 -- Collect simultaneous changes before showing one alert at a time.
 local alerts,lastAlert={},0
+-- Compare the Wrath client map key directly with PortalData. AreaTable
+-- names and zero-based WorldMapArea IDs are different namespaces.
+local function clientArea()
+    if not GetCurrentMapAreaID then return end
+    local ok,id=pcall(GetCurrentMapAreaID)
+    if ok and tonumber(id) and tonumber(id)>0 then return tonumber(id) end
+end
 local function inZone(p)
-    if GetAreaInfo and p.area and GetZoneText then
-        local ok,name=pcall(GetAreaInfo,p.area)
-        if not ok then return true end
-        if name and name~="" and name~=GetZoneText() then return false end
+    return not zone.key or p.area==zone.key
+end
+local function zoneReport()
+    if not zone.sites then say("Close the map and wait for your zone position.") return end
+    local groups={}
+    for _,site in ipairs(zone.sites) do
+        local key=index[site.id].area
+        if key then groups[key]=(groups[key] or 0)+1 end
     end
-    return true
+    local rows={}
+    for key,n in pairs(groups) do table.insert(rows,{key=key,n=n}) end
+    table.sort(rows,function(a,b) return a.n>b.n end)
+    local top={}
+    for i=1,math.min(3,#rows) do top[i]=rows[i].key.." ("..rows[i].n..")" end
+    say(zone.name.." / client "..tostring(zone.client or "?").." / using "..tostring(zone.key or "bounds"))
+    say("Portal keys in bounds (sites): "..(#top>0 and table.concat(top,", ") or "none"))
+    say(zone.summary or "Waiting for list.")
 end
 opening=function(id,m)
     local p=index[id]
@@ -527,15 +618,24 @@ local function updateMini()
         zone={}
     else
         local name=GetZoneText and GetZoneText() or ""
-        if zone.bounds~=b or zone.source~=index or zone.name~=name then
-            zone={bounds=b,source=index,sites={},map=tonumber(b[5]),name=name}
-        
+        local client=clientArea()
+        if zone.bounds~=b or zone.source~=index or zone.name~=name or zone.client~=client then
+            zone={bounds=b,source=index,sites={},map=tonumber(b[5]),name=name,client=client}
+            local total,inside=0,0
             for id,p in pairs(index) do
                 local x,y=project(p,b)
+                if client and p.area==client and p.map==zone.map then
+                    total=total+1
+                    if x then inside=inside+1 end
+                end
                 if x then
-                    table.insert(zone.sites,{localSite=inZone(p),id=id,x=x,y=y,xy=string.format("%.2f, %.2f",x*100,y*100)})
+                    table.insert(zone.sites,{id=id,x=x,y=y,xy=string.format("%.2f, %.2f",x*100,y*100)})
                 end
             end
+            -- Keep border pins visible. Narrow counts and alerts only for a
+            -- matching group whose coordinates fit this map.
+            if total>=3 and inside>=total*.9 then zone.key=client end
+            for _,site in ipairs(zone.sites) do site.localSite=inZone(index[site.id]) end
         end
         local width,height=math.abs(b[2]-b[1]),math.abs(b[4]-b[3])
         local scale=IsIndoors and IsIndoors() and indoors or outdoors
@@ -677,7 +777,7 @@ local function settings()
         sigil:SetVertexColor(.65,1,.14)
         sigil:SetPoint("TOPLEFT",18,-15)
         label(84,23,"Demonic Portal Atlas","GameFontNormalLarge")
-        label(85,48,"|cffadeda7PROJECT EBONHOLD     /     1.0.0|r","GameFontHighlightSmall")
+        label(85,48,"|cffadeda7PROJECT EBONHOLD     /     "..VERSION.."|r","GameFontHighlightSmall")
         local pages={page(),page(),page()}
         local tabs={}
         local function selectTab(k)
@@ -795,8 +895,9 @@ local function settings()
         toggle(206,"notify","Personal discoveries")
         toggle(242,"sound","Play a ping with alerts")
         button(26,286,150,"Preview alert",function() announce(nil,"preview") end)
+        button(240,286,205,"GitHub releases",showReleases)
         band(23,337,428,1,.43,.32,.16)
-        label(28,359,"How alerts work","GameFontNormal")
+        toggle(349,"updates","Addon update notices")
         label(28,389,"The first list sets a baseline without playing alerts.")
         label(28,414,"Later openings show the zone and coordinates.")
         label(28,439,"The ping uses your in-game sound settings.")
@@ -890,7 +991,15 @@ SlashCmdList.DEMONICATLAS=function(input)
     local cmd,arg=input:lower():match("^%s*(%S*)%s*(.-)%s*$")
     local id=tonumber(arg)
     if cmd=="log" then logCommand(arg) return end
-    if cmd=="refresh" then requestList(true) return
+    if cmd=="version" then
+        say("Installed v"..VERSION..". "..versionStatus())
+        showReleases()
+        return
+    elseif cmd=="updates" then
+        db.updates=not db.updates
+        say("Update notices "..(db.updates and "enabled." or "disabled.").." Reload UI to apply to EbonAPI.")
+        if db.updates and not handle then connectUpdates() checkVersions() end
+    elseif cmd=="refresh" then requestList(true) return
     elseif cmd=="auto" then
         db.autoRefresh=not db.autoRefresh
         if db.autoRefresh then due=math.max(limit,GetTime()) end
@@ -932,6 +1041,7 @@ SlashCmdList.DEMONICATLAS=function(input)
         db.debug=not db.debug
         say("Debug: "..tostring(db.debug))
     elseif cmd=="reindex" then build() say(count(index).." definitions.")
+    elseif cmd=="zone" then zoneReport()
     elseif cmd=="stats" then
         say(count(db.known).." saved locations, "..count(db.hidden).." hidden, "..db.uses.." use reports.")
         say(zone.summary or "Waiting for map position.")
@@ -948,19 +1058,22 @@ SlashCmdList.DEMONICATLAS=function(input)
             say(packets.." server packets, "..unknown.." unresolved IDs.")
         end
     else
-        say("/da refresh, auto, live, mini, scout, button, stats, status, diag, all, add ID, remove ID, restore ID, alerts, sound, interval, log, debug, notify, reindex")
+        say("/da refresh, auto, live, mini, scout, button, stats, zone, version, updates, status, diag, all, add ID, remove ID, restore ID, alerts, sound, interval, log, debug, notify, reindex")
     end
     updateMini()
     if panel and panel:IsShown() then refresh() end
     draw()
 end
-for _,event in ipairs({"PLAYER_LOGIN","PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","CHAT_MSG_ADDON"}) do
+for _,event in ipairs({"PLAYER_LOGIN","PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","CHAT_MSG_ADDON","PARTY_MEMBERS_CHANGED","RAID_ROSTER_UPDATE","PLAYER_GUILD_UPDATE"}) do
     f:RegisterEvent(event)
 end
 f:SetScript("OnEvent",function(_,event,...)
     if event=="PLAYER_LOGIN" then
         DemonicAtlasDB=DemonicAtlasDB or {}
         db=DemonicAtlasDB
+        if db.updates==nil then db.updates=true end
+        connectUpdates()
+        if not handle and RegisterAddonMessagePrefix then RegisterAddonMessagePrefix(prefix) end
         if db.capture and db.capture.active then db.capture.active=false db.capture.reason="reload" end
         db.colors=db.colors or {}
         db.alpha=db.alpha or {}
@@ -987,10 +1100,11 @@ f:SetScript("OnEvent",function(_,event,...)
         if db.notify==nil then db.notify=true end
         build()
         setupLauncher()
-        if db.debug then say("1.0.0 loaded. /da for settings") end
+        if db.debug then say(VERSION.." loaded. /da for settings") end
     elseif not db then return
     elseif event=="PLAYER_LOGOUT" then record("logout")
     elseif event=="PLAYER_ENTERING_WORLD" then
+        checkVersions()
         mapPending=true
         zone,alerts={},{}
         build()
@@ -1000,7 +1114,12 @@ f:SetScript("OnEvent",function(_,event,...)
             if GetTime()-snap.at<5 then due=math.max(due,snap.at+db.interval) end
         end
     elseif event=="ZONE_CHANGED_NEW_AREA" then mapPending=true zone,alerts={},{}
-    elseif event=="CHAT_MSG_ADDON" then server(...)
+    elseif event=="PLAYER_GUILD_UPDATE" then broadcast("GUILD")
+    elseif event=="PARTY_MEMBERS_CHANGED" or event=="RAID_ROSTER_UPDATE" then
+        broadcast(member("RAID") and "RAID" or "PARTY")
+    elseif event=="CHAT_MSG_ADDON" then
+        local key,v,channel,sender=...
+        if key==prefix then receiveVersion(v,channel,sender) else server(...) end
     end
 end)
 f:SetScript("OnUpdate",function(_,dt)
